@@ -1,3 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 puyokura
+
+// This file is part of sakiyomi-cli, released under the GNU General Public
+// License v3.0 only. See LICENSE for the full text.
+
 //! Configuration and credential resolution.
 //!
 //! Precedence is explicit and printed by `doctor`:

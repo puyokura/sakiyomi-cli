@@ -8,7 +8,7 @@ exclude = ["tmp"]
 version = "0.7.0"
 edition = "2021"
 rust-version = "1.85"
-license = "MIT"
+license = "GPL-3.0-only"
 description = "Unofficial headless client for the saKIYOMI mobile API, "
 
 [workspace.dependencies]

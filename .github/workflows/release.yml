@@ -70,7 +70,7 @@ jobs:
           else
             cp "target/${{ matrix.target }}/release/sakiyomi" "dist/$NAME/"
           fi
-          cp README.md VERIFICATION.md "dist/$NAME/" 2>/dev/null || true
+          cp README.md VERIFICATION.md LICENSE "dist/$NAME/" 2>/dev/null || true
           if [ -f "target/${{ matrix.target }}/release/sakiyomi.exe" ]; then
             (cd "dist/$NAME" && 7z a -tzip "../$NAME.zip" . > /dev/null)
             echo "ASSET=dist/$NAME.zip" >> "$GITHUB_ENV"

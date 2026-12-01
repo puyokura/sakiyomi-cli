@@ -1,3 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 puyokura
+
+// This file is part of sakiyomi-cli, released under the GNU General Public
+// License v3.0 only. See LICENSE for the full text.
+
 //! Buy-time estimates, derived from the wire behaviour.
 //!
 //! The app shows "予想すると X%" and a share count before the user commits a
