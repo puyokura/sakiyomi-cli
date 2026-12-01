@@ -11,7 +11,7 @@
 //! for that client (loopback, LAN IP, https, OOB — each measured). A desktop or
 //! server process therefore cannot complete the exchange itself, so this CLI does
 //! not try. It imports the token the app already holds, which is a plain
-//! `Bearer` string the API accepts (the header block).
+//! `Bearer` string the API accepts.
 //!
 //! The value is proven with `GET /me` before it is stored, so a wrong or expired
 //! token fails here rather than on the first real command.

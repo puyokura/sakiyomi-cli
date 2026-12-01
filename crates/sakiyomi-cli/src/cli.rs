@@ -19,9 +19,8 @@ use clap::{Args, Parser, Subcommand};
 #[command(
     name = "sakiyomi",
     version,
-    about = "Headless client for the saKIYOMI API, ",
-    long_about = "Every request this tool sends is .\n\
-                  Endpoints that could not be recovered are absent rather than guessed; run\n\
+    about = "Headless client for the saKIYOMI API",
+    long_about = "Endpoints that are not supported are absent rather than guessed; run\n\
                   `sakiyomi doctor` to see what the server currently accepts.",
     disable_help_subcommand = true
 )]
@@ -216,7 +215,7 @@ pub struct ScheduleAddArgs {
     #[arg(long)]
     pub option: String,
     /// Coins to stake. The server debits coins, not points, and the
-    /// request carries no currency field (the request shape).
+    /// request carries no currency field.
     #[arg(long, value_name = "COINS")]
     pub stake: u64,
 }
@@ -458,7 +457,7 @@ pub struct EventsListArgs {
     #[arg(long, value_delimiter = ',')]
     pub ids: Vec<String>,
     /// Send `trial_ui=1`, which is what the app's `trialParams()` helper
-    /// appends when the account is in trial mode (the trial flag).
+    /// appends when the account is in trial mode.
     #[arg(long)]
     pub trial: bool,
     /// Add a `buy_prob` and `shares` field to every option, computed for this
@@ -480,14 +479,14 @@ pub struct EventsHistoryArgs {
     /// Event id.
     pub id: String,
     /// Period selector. The app's own set is `1d` / `1w` / `1m` / `all`
-    /// (the period list), defaulting to `1w` (683501).
+    /// Defaults to `1w`.
     #[arg(long, default_value = "1w")]
     pub period: String,
 }
 
 #[derive(Debug, Args)]
 pub struct EventsCategoriesArgs {
-    /// Send `trial_ui=1` (the trial flag).
+    /// Send `trial_ui=1`.
     #[arg(long)]
     pub trial: bool,
 }
@@ -501,7 +500,7 @@ pub struct EventsSubcategoriesArgs {
 #[derive(Debug, Args)]
 pub struct EventsUpdownArgs {
     /// Market symbol, e.g. `btc`. The app looks this up from the subcategory
-    /// (the symbol table maps `ビットコイン` to `btc`); it never sends an event id.
+    /// (maps `ビットコイン` to `btc`); it never sends an event id.
     /// An event id is also accepted and converted through that same table.
     pub sym: String,
     /// Request the live variant (`?live=1`), which adds the round list and
@@ -523,7 +522,7 @@ pub struct PositionsClaimArgs {
     /// Position id, or `all` to collect every won position that is still
     /// unclaimed. `all` reads the list first and claims what it finds.
     pub position: String,
-    /// Payout currency: `point` or `coin` (the payout field). The app
+    /// Payout currency: `point` or `coin`. The app
     /// remembers the last choice, but the request itself always carries one.
     #[arg(long, default_value = "point")]
     pub currency: String,
@@ -536,7 +535,7 @@ pub struct PositionsClaimArgs {
 #[derive(Debug, Args)]
 pub struct PositionsListArgs {
     /// Tab selector. The app's own two tabs are `active` (参加中) and `result`
-    /// (結果) —  — defaulting to `active`.
+    /// (結果) defaulting to `active`.
     /// Measured: `active` returns every unsettled position (11 on the test
     /// account) while `result` returns only settled ones (3). Anything the
     /// server does not recognise falls back to the 3-entry default.
@@ -559,7 +558,7 @@ pub enum LedgerCmd {
 #[derive(Debug, Args)]
 pub struct LedgerListArgs {
     /// Currency selector. The app's two tabs are `coin` and `point`
-    /// (), defaulting to `coin`.
+    /// Defaults to `coin`.
     #[arg(long, default_value = "coin")]
     pub currency: String,
 }
@@ -580,7 +579,7 @@ pub enum RankingsCmd {
 pub struct RankingsListArgs {
     /// Period selector. Measured vocabulary is `daily` / `weekly` / `monthly`
     /// / `all`; anything else is coerced to `weekly` by the server. The app's
-    /// own default is `weekly` ().
+    /// own default is `weekly`.
     #[arg(long, default_value = "weekly")]
     pub period: String,
 }
@@ -620,7 +619,7 @@ pub struct BuyArgs {
     #[arg(long)]
     pub option: String,
     /// Coins to stake. Measured: the server debits coins, not points, and
-    /// the request carries no currency field (the request shape).
+    /// the request carries no currency field.
     #[arg(long)]
     pub stake: u64,
 }

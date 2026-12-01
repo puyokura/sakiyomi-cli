@@ -4,7 +4,7 @@
 // This file is part of sakiyomi-cli, released under the GNU Affero General Public
 // License v3.0 only. See LICENSE for the full text.
 
-//! Buy-time estimates, derived from the wire behaviour.
+//! Buy-time estimates, computed the same way the app does.
 //!
 //! The app shows "予想すると X%" and a share count before the user commits a
 //! stake. Both are computed on the client from the event board it already
@@ -12,7 +12,7 @@
 //! `/estimate` or `/simulate` path exists, and `/events?ids=` returns no pricing
 //! field). So the CLI has to repeat the same arithmetic.
 //!
-//! The formula is `afterBuyProb` ():
+//! The formula is `afterBuyProb`:
 //!
 //! ```text
 //! total  = total_weight + stake
@@ -51,7 +51,7 @@ pub fn buy_estimate(event: &Value, option_id: &str, stake: u64) -> Option<Estima
     let total_weight = event.get("total_weight")?.as_f64()?;
     let options = event.get("options")?.as_array()?;
 
-    // `optionWeight()` (675588-675602): use the raw weight when present, else
+    // `optionWeight()`: use the raw weight when present, else
     // fall back to prob * total_weight. Both branches exist in the client.
     let chosen = options.iter().find(|o| {
         o.get("id")
@@ -63,7 +63,7 @@ pub fn buy_estimate(event: &Value, option_id: &str, stake: u64) -> Option<Estima
             .is_some_and(|id| id == option_id)
     })?;
 
-    // `optionWeight()` (675590-675601) prefers `weight`, then `raw_weight`, then
+    // `optionWeight()` prefers `weight`, then `raw_weight`, then
     // `prob * total`. When the app's `x-prob-display` header is sent, `weight`
     // already carries the seed-floor maximum, so the first branch is the normal
     // path; the others exist because a reply without that header has no
@@ -190,7 +190,7 @@ mod tests {
 
     #[test]
     fn falls_back_to_prob_when_weight_is_absent() {
-        // `optionWeight` uses prob * total_weight in that branch (675596-675598).
+        // `optionWeight` uses prob * total_weight in that branch.
         let only_prob = json!({
             "total_weight": 1000,
             "options": [{"id": 1, "prob": 0.25}]

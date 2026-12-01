@@ -28,14 +28,14 @@ use crate::wire::{encode_path_segment, id_value, WireRequest};
 pub enum ApiError {
     Transport(crate::transport::TransportError),
     /// Non-2xx. Carries the server's `error` string when it sent one, matching
-    /// the client's `ApiError(status, body.error)` ().
+    /// the client's `ApiError(status, body.error)`.
     Status {
         status: u16,
         message: String,
         body: serde_json::Value,
     },
     /// 401 on a call that had a token. The client invokes its unauthorized
-    /// callback here (376569-376607) and then still rejects.
+    /// callback here and then still rejects.
     Unauthorized {
         body: serde_json::Value,
     },
@@ -74,7 +74,7 @@ impl From<crate::transport::TransportError> for ApiError {
 /// Apply the client's success / 401 / error split to one response.
 ///
 /// `had_token` matters: the app only runs the unauthorized callback when the
-/// request carried a session (376569-376607). A 401 without a token is just an
+/// request carried a session. A 401 without a token is just an
 /// unauthenticated request and is reported as a status, not as a dead session.
 ///
 /// `is_login` matters too: the client exempts `/login` from the
@@ -94,7 +94,7 @@ pub fn classify(
         return Err(ApiError::Unauthorized { body: resp.body });
     }
     // The client only uses the server's message when `json.error` is a string;
-    // otherwise it falls back to this literal (376583-376596). A 401 body here
+    // otherwise it falls back to this literal. A 401 body here
     // does carry one in practice, observed live.
     let message = resp
         .body
@@ -115,7 +115,7 @@ pub struct Api {
     pub app_version: String,
 }
 
-/// The fields `POST /quizzes` takes ().
+/// The fields `POST /quizzes` takes.
 ///
 /// `prob` is `None` when the caller left it out, which the app sends as null
 /// rather than as zero: a zero would claim "no chance at all".
@@ -152,10 +152,10 @@ impl Api {
     // ---- auth --------------------------------------------------------------
 
     /// `POST /auth/social` — provider plus id_token; `promo_v1: true` is
-    /// unconditional in the app (355919-355933). Referral fields arrive as a
-    /// pair — `{ref_code, ref_via}` (355940-355946) — so both are taken or
+    /// unconditional in the app. Referral fields arrive as a
+    /// pair — `{ref_code, ref_via}` — so both are taken or
     /// neither. `device_key` is added only when the app resolved one
-    /// (355958-355963).
+    ///.
     pub fn auth_social(
         &self,
         provider: &str,
@@ -182,20 +182,20 @@ impl Api {
         WireRequest::post("/auth/social").body(body)
     }
 
-    /// `POST /logout` — the app sends no body of its own (356615).
+    /// `POST /logout` — the app sends no body of its own.
     pub fn logout(&self) -> WireRequest {
         WireRequest::post("/logout")
     }
 
-    /// `GET /me?app_version=` (the profile query).
+    /// `GET /me?app_version=`.
     pub fn me(&self) -> WireRequest {
         WireRequest::get("/me").query("app_version", self.app_version.clone())
     }
 
     // ---- reads -------------------------------------------------------------
 
-    /// `GET /events`. `ids` is comma-joined by the client ().
-    /// `trial_ui=1` is appended when the app is in trial mode (500857-500870).
+    /// `GET /events`. `ids` is comma-joined by the client.
+    /// `trial_ui=1` is appended when the app is in trial mode.
     pub fn events(&self, ids: Option<&[String]>, trial: bool) -> WireRequest {
         let mut req = WireRequest::get("/events");
         if let Some(ids) = ids {
@@ -206,17 +206,17 @@ impl Api {
         Self::with_trial(req, trial)
     }
 
-    /// `GET /home` plus `trial_ui=1` when in trial mode ().
+    /// `GET /home` plus `trial_ui=1` when in trial mode.
     pub fn home(&self, trial: bool) -> WireRequest {
         Self::with_trial(WireRequest::get("/home"), trial)
     }
 
-    /// `GET /categories` plus `trial_ui=1` ().
+    /// `GET /categories` plus `trial_ui=1`.
     pub fn categories(&self, trial: bool) -> WireRequest {
         Self::with_trial(WireRequest::get("/categories"), trial)
     }
 
-    /// `GET /events?ids=a,b` — the app's batch fetch ().
+    /// `GET /events?ids=a,b` — the app's batch fetch.
     pub fn events_by_ids(&self, ids: &[String]) -> WireRequest {
         WireRequest::get("/events").query("ids", ids.join(","))
     }
@@ -226,7 +226,7 @@ impl Api {
     /// Measured: returns 200 with `{event, series}` for both an open and a
     /// closed event, where `?ids=` returns an empty list for the closed one.
     ///
-    /// The client builds `/events/` + id + trialParams (497957-497966), but
+    /// The client builds `/events/` + id + trialParams, but
     /// appending `?trial_ui=1` is measured to return **404** on this endpoint
     /// (`/events/6663` 200 vs `/events/6663?trial_ui=1` 404, both re-checked),
     /// so the parameter is deliberately not sent here.
@@ -234,7 +234,7 @@ impl Api {
         WireRequest::get(format!("/events/{}", encode_path_segment(id)))
     }
 
-    /// `trialParams()` — `{trial_ui: 1}` or nothing (the trial flag).
+    /// `trialParams()` — `{trial_ui: 1}` or nothing.
     ///
     /// The key name is NOT unknown: the helper returns literally
     /// `{'trial_ui': 1}` and callers append it to `/events`, `/home`,
@@ -247,23 +247,23 @@ impl Api {
         }
     }
 
-    /// `GET /events/{id}/history?period=` ().
+    /// `GET /events/{id}/history?period=`.
     pub fn event_history(&self, id: &str, period: &str) -> WireRequest {
         let path = format!("/events/{}/history", encode_path_segment(id));
         WireRequest::get(path).query("period", period)
     }
 
-    /// `GET /live-board` ().
+    /// `GET /live-board`.
     pub fn live_board(&self) -> WireRequest {
         WireRequest::get("/live-board")
     }
 
-    /// `GET /categories` ().
+    /// `GET /categories`.
     pub fn categories_plain(&self) -> WireRequest {
         WireRequest::get("/categories")
     }
 
-    /// `GET /subcategories?category=&groups=1` ().
+    /// `GET /subcategories?category=&groups=1`.
     pub fn subcategories(&self, category: &str) -> WireRequest {
         WireRequest::get("/subcategories")
             .query("category", category)
@@ -271,8 +271,8 @@ impl Api {
     }
 
     /// `GET /updown/{id}`. `live` selects the variant that appends `?live=1`
-    /// (the live flag).
-    /// Subcategory → market symbol, as the app has it (the symbol table:
+    ///.
+    /// Subcategory → market symbol, as the app has it (:
     /// `{'ビットコイン': 'btc'}`). Kept here rather than in the CLI so the mapping
     /// has one home, and an unknown subcategory is refused instead of guessed.
     pub fn updown_symbol_for(subcategory: &str) -> Option<&'static str> {
@@ -304,7 +304,7 @@ impl Api {
         WireRequest::get("/btc1m")
     }
 
-    /// `POST /btc1m/rounds {dir, stake, request_id}` (,
+    /// `POST /btc1m/rounds {dir, stake, request_id}` (-712950,
     /// timeout 20000).
     ///
     /// `request_id` is the idempotency key: the same id returns the same round
@@ -320,7 +320,7 @@ impl Api {
             .money()
     }
 
-    /// `POST /btc1m/rounds/{id}/claim {currency}` (,
+    /// `POST /btc1m/rounds/{id}/claim {currency}` (-711002,
     /// timeout 15000). `currency` is `coin`, `point` or `trial_point`.
     pub fn btc1m_claim(&self, round_id: &str, currency: &str) -> WireRequest {
         let path = format!("/btc1m/rounds/{}/claim", encode_path_segment(round_id));
@@ -330,7 +330,7 @@ impl Api {
             .money()
     }
 
-    /// `GET /btc1m/rounds/by-request/{request_id}` ().
+    /// `GET /btc1m/rounds/by-request/{request_id}`.
     ///
     /// Answers `{round: null}` for an unknown id rather than a 404, so a null
     /// round means "no such request", not an error.
@@ -342,58 +342,58 @@ impl Api {
         WireRequest::get(path)
     }
 
-    /// `GET /btc1m/ranking?period=` ().
+    /// `GET /btc1m/ranking?period=`.
     pub fn btc1m_ranking(&self, period: &str) -> WireRequest {
         WireRequest::get("/btc1m/ranking").query("period", period)
     }
 
-    /// `GET /rankings?period=&kind=profit` ().
+    /// `GET /rankings?period=&kind=profit`.
     pub fn rankings(&self, period: &str) -> WireRequest {
         WireRequest::get("/rankings")
             .query("period", period)
             .query("kind", "profit")
     }
 
-    /// `GET /users/{user}/profile?period=` ().
+    /// `GET /users/{user}/profile?period=`.
     pub fn user_profile(&self, user: &str, period: &str) -> WireRequest {
         let path = format!("/users/{}/profile", encode_path_segment(user));
         WireRequest::get(path).query("period", period)
     }
 
-    /// `GET /positions?tab=` ().
+    /// `GET /positions?tab=`.
     pub fn positions(&self, tab: &str) -> WireRequest {
         WireRequest::get("/positions").query("tab", tab)
     }
 
-    /// `GET /users/{user}/positions?tab=` ().
+    /// `GET /users/{user}/positions?tab=`.
     pub fn user_positions(&self, user: &str, tab: &str) -> WireRequest {
         let path = format!("/users/{}/positions", encode_path_segment(user));
         WireRequest::get(path).query("tab", tab)
     }
 
-    /// `GET /missions` ().
+    /// `GET /missions`.
     pub fn missions(&self) -> WireRequest {
         WireRequest::get("/missions")
     }
 
-    /// `GET /ledger?currency=` ().
+    /// `GET /ledger?currency=`.
     pub fn ledger(&self, currency: &str) -> WireRequest {
         WireRequest::get("/ledger").query("currency", currency)
     }
 
-    /// `GET /notices` ().
+    /// `GET /notices`.
     pub fn notices(&self) -> WireRequest {
         WireRequest::get("/notices")
     }
 
-    /// `GET /blocks` ().
+    /// `GET /blocks`.
     pub fn blocks(&self) -> WireRequest {
         WireRequest::get("/blocks")
     }
 
     // ---- money / state changing -------------------------------------------
 
-    /// `POST /events/{id}/buy {option_id, stake}` ().
+    /// `POST /events/{id}/buy {option_id, stake}`.
     /// `option_id` is a JSON number in the app (copied from the event's option
     /// id), so it is coerced rather than sent as a string.
     pub fn buy(&self, event_id: &str, option_id: &str, stake: u64) -> WireRequest {
@@ -406,15 +406,15 @@ impl Api {
             .money()
     }
 
-    /// `POST /positions/{id}/sell` with no body ().
+    /// `POST /positions/{id}/sell` with no body.
     pub fn sell(&self, position_id: &str) -> WireRequest {
         let path = format!("/positions/{}/sell", encode_path_segment(position_id));
         WireRequest::post(path).money()
     }
 
     /// `POST /positions/{id}/claim {currency}` — collect a settled payout
-    /// (). The path is built as `/positions/` + id + `/claim`
-    /// and the body is exactly `{"currency": "point" | "coin"}` (535526-535509).
+    ///. The path is built as `/positions/` + id + `/claim`
+    /// and the body is exactly `{"currency": "point" | "coin"}`.
     ///
     /// Measured: calling it on an already-claimed position answers
     /// `409 受け取り済みか、受け取れる報酬がありません`, so the server both
@@ -426,15 +426,15 @@ impl Api {
             .money()
     }
 
-    /// `POST /missions/{id}/claim` with no body ().
+    /// `POST /missions/{id}/claim` with no body.
     pub fn claim(&self, mission_id: &str) -> WireRequest {
         let path = format!("/missions/{}/claim", encode_path_segment(mission_id));
         WireRequest::post(path).money()
     }
 
-    /// `POST /transfers {to, amount, message}` ().
-    /// The app trims `to` (813288) and `message` (813304) before sending, and
-    /// coerces a non-numeric amount to 0 (813296-813300). The CLI requires a
+    /// `POST /transfers {to, amount, message}`.
+    /// The app trims `to` and `message` before sending, and
+    /// coerces a non-numeric amount to 0. The CLI requires a
     /// numeric amount already, and trims both text fields the same way so a
     /// pasted handle with a trailing space behaves identically.
     pub fn transfer(&self, to: &str, amount: u64, message: &str) -> WireRequest {
@@ -448,7 +448,7 @@ impl Api {
     }
 
     /// `POST /invite/claim {code, invite_v2:true, promo_v1:true}`
-    /// (). The app trims the code (774250).
+    ///. The app trims the code.
     pub fn invite_claim(&self, code: &str) -> WireRequest {
         WireRequest::post("/invite/claim")
             .body(serde_json::json!({
@@ -459,14 +459,14 @@ impl Api {
             .money()
     }
 
-    /// `POST /gifts/exchange {batch_id, items}` ().
+    /// `POST /gifts/exchange {batch_id, items}`.
     pub fn gifts_exchange(&self, batch_id: &str, items: serde_json::Value) -> WireRequest {
         WireRequest::post("/gifts/exchange")
             .body(serde_json::json!({ "batch_id": batch_id, "items": items }))
             .money()
     }
 
-    /// `POST /events/{id}/result-request` (). The body is
+    /// `POST /events/{id}/result-request`. The body is
     /// whatever the form produced, so it passes through rather than being
     /// reconstructed.
     pub fn result_request(&self, event_id: &str, body: serde_json::Value) -> WireRequest {
@@ -475,7 +475,7 @@ impl Api {
     }
 
     /// `GET /ads/reward?device=android&nonce=&win_event=&mg_play=`
-    /// (the ad endpoint). The app maps a 404 to a default "ads unavailable"
+    ///. The app maps a 404 to a default "ads unavailable"
     /// state; that mapping belongs to the caller, not to the builder.
     /// Only `device=android` is sent. The other three parameters (`nonce`,
     /// `win_event`, `mg_play`) exist to ask about a video that was just watched,
@@ -486,7 +486,7 @@ impl Api {
     }
 
     /// `POST /minigame/wave/start {platform, app_version, rules_version}`
-    /// ().
+    ///.
     ///
     /// `rules_version` is a **number** in the client (`WAVE_RULES_VERSION` is read
     /// out of a constants module at 502208), and the server validates it against
@@ -504,7 +504,7 @@ impl Api {
             .money()
     }
 
-    /// `POST /minigame/wave/finish {play_id, taps}` ().
+    /// `POST /minigame/wave/finish {play_id, taps}`.
     ///
     /// `taps` is the array of tap times in milliseconds, exactly as the app
     /// reports them (501927-501947, 787938): the server replays the list, so
@@ -517,10 +517,10 @@ impl Api {
     }
 
     /// `POST /quizzes {title, description, options, image_url, closes_at,
-    /// news_url, note}` (). Labels, descriptions and notes
-    /// are trimmed by the app (516120-516206); each option is
+    /// news_url, note}`. Labels, descriptions and notes
+    /// are trimmed by the app; each option is
     /// `{label, prob, image_url}` with `prob` parsed as a base-10 integer or
-    /// null when the field was left blank (516134-516164).
+    /// null when the field was left blank.
     ///
     /// Marks the request as money-moving: adoption pays `quiz_adopt_bonus`
     /// points, and the app treats the same call as a state change.
@@ -552,20 +552,20 @@ impl Api {
             .money()
     }
 
-    /// `GET /quizzes/mine` — the caller's own quizzes ().
+    /// `GET /quizzes/mine` — the caller's own quizzes.
     pub fn quizzes_mine(&self) -> WireRequest {
         WireRequest::get("/quizzes/mine")
     }
 
     // ---- profile / social toggles -----------------------------------------
 
-    /// `POST /profile/privacy {positions_private}` ().
+    /// `POST /profile/privacy {positions_private}`.
     pub fn profile_privacy(&self, positions_private: bool) -> WireRequest {
         WireRequest::post("/profile/privacy")
             .body(serde_json::json!({ "positions_private": positions_private }))
     }
 
-    /// `POST /users/{id}/follow/notify {on}` ().
+    /// `POST /users/{id}/follow/notify {on}`.
     pub fn follow_notify(&self, user_id: &str, on: bool) -> WireRequest {
         let path = format!("/users/{}/follow/notify", encode_path_segment(user_id));
         WireRequest::post(path).body(serde_json::json!({ "on": on }))
@@ -575,8 +575,8 @@ impl Api {
     ///
     /// `on` is the **current** state, not the desired one. The client sets
     /// `method = 'POST'` and switches to `'DELETE'` when `on` is truthy
-    /// (830777-830781), and its success handler sets `is_following = !on`
-    /// (828039-828040). So true ⇒ DELETE (unfollow), false ⇒ POST (follow).
+    ///, and its success handler sets `is_following = !on`
+    ///. So true ⇒ DELETE (unfollow), false ⇒ POST (follow).
     pub fn follow(&self, user_id: &str, on: bool) -> WireRequest {
         let path = format!("/users/{}/follow", encode_path_segment(user_id));
         if on {
@@ -589,8 +589,8 @@ impl Api {
     /// `POST|DELETE /users/{id}/block`.
     ///
     /// Same rule as [`Api::follow`] — `on` is the current state and true means
-    /// DELETE (830729-830733). The block success handler prints
-    /// 「ブロックしました」 when `!on` (828575-828579), which confirms the
+    /// DELETE. The block success handler prints
+    /// 「ブロックしました」 when `!on`, which confirms the
     /// polarity. There is no inversion between the two endpoints.
     pub fn block(&self, user_id: &str, on: bool) -> WireRequest {
         let path = format!("/users/{}/block", encode_path_segment(user_id));
@@ -601,7 +601,7 @@ impl Api {
         }
     }
 
-    /// `POST /support/inquiries {category, body, email, meta}` ().
+    /// `POST /support/inquiries {category, body, email, meta}`.
     pub fn support_inquiry(&self, category: &str, body_text: &str, email: &str) -> WireRequest {
         WireRequest::post("/support/inquiries").body(serde_json::json!({
             "category": category,
@@ -763,7 +763,7 @@ mod tests {
 
     #[test]
     fn classify_does_not_treat_a_failed_login_as_an_expired_session() {
-        // The client exempts '/login' from the unauthorized callback (376575),
+        // The client exempts '/login' from the unauthorized callback,
         // so a 401 there must carry the server's message rather than being
         // reported as "log in again" — the operator is already trying to.
         let e = classify(
@@ -875,7 +875,7 @@ mod tests {
     #[test]
     fn position_claim_sends_the_currency_in_the_body() {
         // The app builds `/positions/` + id + `/claim` and sends exactly
-        // `{currency}` (535418-535532). Anything else is a different request.
+        // `{currency}`. Anything else is a different request.
         let api = Api::new("1.0.43");
         let req = api.claim_position("145291", "point");
         assert_eq!(req.path, "/positions/145291/claim");
@@ -924,7 +924,7 @@ mod tests {
     #[test]
     fn minigame_start_sends_a_numeric_rules_version() {
         // A string was measured to be refused with 409: the server validates the
-        // value as a number, and the client reads it as one (502208).
+        // value as a number, and the client reads it as one.
         let api = Api::new("1.0.42");
         let body = api.minigame_start(2).body.unwrap();
         assert_eq!(body["rules_version"], 2);

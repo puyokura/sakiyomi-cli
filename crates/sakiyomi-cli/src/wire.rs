@@ -152,7 +152,7 @@ impl WireRequest {
         format!("{}{}{}", base, self.path, self.query_string())
     }
 
-    /// Headers, exactly as the client builds them at lines 376795-376815.
+    /// Headers, exactly as the client builds them.
     pub fn headers(&self, token: Option<&str>) -> Vec<(String, String)> {
         let mut h = vec![
             ("content-type".to_string(), "application/json".to_string()),
@@ -195,7 +195,7 @@ pub fn encode_path_segment(s: &str) -> String {
 ///
 /// The ids are JSON numbers (`{"id": 44775, "options":[{"id":59383}]}`,
 /// observed live), and `option_id` is passed straight through from that number
-/// (the request shape-665773). Sending `"59383"` instead of `59383` would be a
+///. Sending `"59383"` instead of `59383` would be a
 /// different request than the app makes, so an all-digit value becomes a number
 /// and anything else stays a string rather than being silently mangled.
 pub fn id_value(raw: &str) -> serde_json::Value {

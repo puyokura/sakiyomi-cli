@@ -30,20 +30,20 @@
 
 use serde_json::Value;
 
-/// Padding subtracted after the period wrap ().
+/// Padding subtracted after the period wrap.
 const PAD: f64 = 120.0;
-/// Where the runner stands before the first jump ().
+/// Where the runner stands before the first jump.
 const PIER_X: f64 = 180.0;
-/// Horizontal bound used by the drift calculation ().
+/// Horizontal bound used by the drift calculation.
 const FIELD_W: f64 = 360.0;
 const EDGE: f64 = 18.0;
-/// Rows to clear ().
+/// Rows to clear.
 const ROWS: usize = 8;
-/// The replay treats a tap past this as too late ().
+/// The replay treats a tap past this as too late.
 const LIMIT_MS: f64 = 30_000.0;
-/// Airborne time per jump ().
+/// Airborne time per jump.
 const JUMP_MS: f64 = 220.0;
-/// Landing tolerance when the level has no tier ().
+/// Landing tolerance when the level has no tier.
 const LAND_TOL: f64 = 6.0;
 
 /// One island on one row.
@@ -116,20 +116,20 @@ impl Level {
         }
     }
 
-    /// Left edge of island `i` on `row` at time `t` ().
+    /// Left edge of island `i` on `row` at time `t`.
     fn island_left(&self, row: &Row, i: usize, t: f64) -> f64 {
         let p = row.islands[i].x0 + PAD + row.dir * row.speed * t / 1000.0;
         (p % row.period + row.period) % row.period - PAD
     }
 
-    /// Stand offset clamp (): `Math.min(14, w/2)`, so the margin is
+    /// Stand offset clamp: `Math.min(14, w/2)`, so the margin is
     /// half the island width capped at 14 — not 14 halved.
     fn stand_off(w: f64, off: f64) -> f64 {
         let m = (w / 2.0).min(14.0);
         off.max(m).min(w - m)
     }
 
-    /// Where the runner is at time `t` ().
+    /// Where the runner is at time `t`.
     fn tako_x(&self, s: &State, t: f64) -> f64 {
         match s.mode {
             Mode::Stand => {
@@ -148,7 +148,7 @@ impl Level {
         }
     }
 
-    /// Which island a landing at `x` hits, if any ().
+    /// Which island a landing at `x` hits, if any.
     fn landing_island(&self, row_idx: usize, x: f64, t: f64) -> Option<usize> {
         if row_idx >= self.rows.len() {
             return None;
@@ -164,7 +164,7 @@ impl Level {
         None
     }
 
-    /// When the current ride reaches the edge ().
+    /// When the current ride reaches the edge.
     fn drift_at(&self, r: usize, i: usize, off: f64, t0: f64) -> Option<f64> {
         if r < 1 {
             return None;
@@ -179,7 +179,7 @@ impl Level {
         Some(t0 + (dist * 1000.0 / row.speed).ceil())
     }
 
-    /// Apply one tap at time `t` ().
+    /// Apply one tap at time `t`.
     fn tap(&self, s: &State, t: f64) -> State {
         if s.mode != Mode::Stand || t >= LIMIT_MS || s.row >= ROWS {
             return s.clone();
@@ -210,7 +210,7 @@ impl Level {
         next
     }
 
-    /// Advance the state to time `t` ().
+    /// Advance the state to time `t`.
     ///
     /// A miss ends the round. The app instead respawns the runner on a safe spot
     /// and continues; a replay built from a tap list cannot express that, because
@@ -323,7 +323,7 @@ impl Level {
     }
 }
 
-/// The replay's states ().
+/// The replay's states.
 ///
 /// The app also has a fall state (code 2). It is absent here on purpose: a
 /// respawn position depends on the row and the clock, which a replayed tap list
@@ -340,7 +340,7 @@ pub enum Mode {
 // nothing in the solver branches on them.
 #[cfg_attr(not(test), allow(dead_code))]
 impl Mode {
-    /// The integer the app stores in `mode` ().
+    /// The integer the app stores in `mode`.
     ///
     /// Explicit rather than `as u8`: the variant order no longer matches the
     /// app's numbering once the unused fall state is dropped.

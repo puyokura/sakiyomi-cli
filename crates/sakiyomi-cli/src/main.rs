@@ -510,7 +510,7 @@ where
 /// `events updown` — the up/down chart and rounds for one market symbol.
 ///
 /// The path segment is a symbol (`btc`), not an event id: the app resolves it
-/// from the subcategory through `{'ビットコイン': 'btc'}` (the symbol table) and
+/// from the subcategory through `{'ビットコイン': 'btc'}` and
 /// never sends an id. An id is still accepted, because the round the caller just
 /// looked at is usually what they have in hand; it is converted through that same
 /// table after one `GET /events/{id}`. An unknown subcategory is refused rather
@@ -2056,7 +2056,7 @@ mod tests {
 
     #[test]
     fn the_symbol_table_matches_the_app() {
-        // the symbol table: {'ビットコイン': 'btc'}.
+        //: {'ビットコイン': 'btc'}.
         assert_eq!(Api::updown_symbol_for("ビットコイン"), Some("btc"));
         assert_eq!(Api::updown_symbol_for("プロ野球"), None);
         assert_eq!(Api::updown_symbol_for(""), None);

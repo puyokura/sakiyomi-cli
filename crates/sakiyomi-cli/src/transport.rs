@@ -9,7 +9,7 @@
 //! Design notes tied to the client:
 //! * `http_status_as_error(false)` is mandatory. The client distinguishes
 //!   outcomes by status and reads `body.error` out of non-2xx bodies
-//!   , which ureq 3 cannot do if a 4xx becomes
+//!   which ureq 3 cannot do if a 4xx becomes
 //!   `Error::StatusCode` — that variant carries only the code, not the body.
 //! * The client never retries at the transport layer (no loop exists in the
 //!   `request()` generator). This module therefore does not retry either.
@@ -226,7 +226,7 @@ impl Transport {
                 // and `content-type: application/json` is rejected with HTTP 400
                 // 「うまく送信できませんでした」, while `{}` reaches the handler and
                 // returns the real 401. The client likewise omits the body
-                // entirely when `options.body` is null (376821-376835), so an
+                // entirely when `options.body` is null, so an
                 // absent body is sent as an empty one *without* the JSON
                 // content-type header.
                 match body_text {
