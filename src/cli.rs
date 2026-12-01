@@ -76,6 +76,7 @@ impl Global {
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
+    /// Check connectivity, authentication and the public config endpoint.
     Doctor,
 
     /// Show the signed-in account (GET /me).
@@ -172,10 +173,15 @@ pub enum Command {
 
 #[derive(Debug, Subcommand)]
 pub enum ScheduleCmd {
+    /// Queue a purchase.
     Add(ScheduleAddArgs),
+    /// Show the queue.
     List,
+    /// Drop a queued purchase.
     Remove(ScheduleRemoveArgs),
+    /// Send the queued purchases that are due.
     Run(ScheduleRunArgs),
+    /// Resolve entries whose outcome is unknown.
     Reconcile(ScheduleReconcileArgs),
 }
 
@@ -218,7 +224,9 @@ pub struct ScheduleReconcileArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum QuizCmd {
+    /// Create a quiz.
     Create(QuizArgs),
+    /// List your quizzes.
     List(QuizListArgs),
 }
 
@@ -231,29 +239,38 @@ pub struct QuizListArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum BlocksCmd {
+    /// List blocked users.
     List,
 }
 
 /// `bonus`: the daily login bonus, which is not an ad.
 #[derive(Debug, Subcommand)]
 pub enum BonusCmd {
+    /// Show today's bonus.
     Status,
 }
 
 /// `wave`: the endless-runner whose coins are paid out on a clear.
 #[derive(Debug, Subcommand)]
 pub enum WaveCmd {
+    /// Play the wave minigame.
     Play(WavePlayArgs),
+    /// Show minigame progress.
     Status,
 }
 
 /// `btc1m`: the 1-minute BTC up/down betting game.
 #[derive(Debug, Subcommand)]
 pub enum Btc1mCmd {
+    /// Show the current round and balance.
     Status,
+    /// Place a bet on the next round.
     Bet(Btc1mBetArgs),
+    /// Collect a settled win.
     Claim(Btc1mClaimArgs),
+    /// Look a bet up by its request id.
     Lookup(Btc1mLookupArgs),
+    /// Show the leaderboard.
     Ranking(Btc1mRankingArgs),
 }
 
@@ -337,8 +354,11 @@ pub struct BlockArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum AuthCmd {
+    /// Store a session token.
     ImportToken(AuthImportArgs),
+    /// Report whether a token is stored.
     Status,
+    /// Forget the stored token.
     Logout(AuthLogoutArgs),
 }
 
@@ -359,12 +379,19 @@ pub struct AuthLogoutArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum EventsCmd {
+    /// List prediction events.
     List(EventsListArgs),
+    /// Show one event's options and probabilities.
     Show(EventsShowArgs),
+    /// History of an event's probabilities.
     History(EventsHistoryArgs),
+    /// Live board of in-play events.
     Live,
+    /// List categories.
     Categories(EventsCategoriesArgs),
+    /// List subcategories of a category.
     Subcategories(EventsSubcategoriesArgs),
+    /// The up/down market for a symbol.
     Updown(EventsUpdownArgs),
 }
 
@@ -412,7 +439,9 @@ pub struct EventsUpdownArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum PositionsCmd {
+    /// List your positions.
     List(PositionsListArgs),
+    /// Collect a settled payout.
     Claim(PositionsClaimArgs),
 }
 
@@ -435,11 +464,13 @@ pub struct PositionsListArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum MissionsCmd {
+    /// List missions and their rewards.
     List,
 }
 
 #[derive(Debug, Subcommand)]
 pub enum LedgerCmd {
+    /// Show the ledger.
     List(LedgerListArgs),
 }
 
@@ -452,11 +483,13 @@ pub struct LedgerListArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum NoticesCmd {
+    /// List notices.
     List,
 }
 
 #[derive(Debug, Subcommand)]
 pub enum RankingsCmd {
+    /// Show the profit leaderboard.
     List(RankingsListArgs),
 }
 
@@ -469,7 +502,9 @@ pub struct RankingsListArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum UsersCmd {
+    /// Show a user's profile.
     Show(UsersShowArgs),
+    /// Show a user's positions.
     Positions(UsersPositionsArgs),
 }
 
