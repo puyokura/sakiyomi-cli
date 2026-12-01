@@ -119,16 +119,16 @@ pub enum Command {
     #[command(subcommand)]
     Users(UsersCmd),
 
-    /// Buy into an event option. Moves points.
+    /// Buy into an event option. Moves coins.
     Buy(BuyArgs),
 
-    /// Sell a position. Moves points.
+    /// Sell a position. Moves coins.
     Sell(SellArgs),
 
-    /// Claim a mission reward. Moves points.
+    /// Claim a mission reward. Moves coins.
     Claim(ClaimArgs),
 
-    /// Transfer points to another user. Moves points.
+    /// Transfer points to another user.
     Transfer(TransferArgs),
 
     /// Claim an invite code.
@@ -149,7 +149,7 @@ pub enum Command {
     /// Block or unblock a user.
     Block(BlockArgs),
 
-    /// Daily login bonus and the extra coins offered for watching an ad.
+    /// The daily login bonus.
     #[command(subcommand)]
     Bonus(BonusCmd),
 
@@ -247,7 +247,7 @@ pub enum WaveCmd {
     Status,
 }
 
-/// `btc1m`: the 1-minute BTC up/down game added in 1.0.45.
+/// `btc1m`: the 1-minute BTC up/down betting game.
 #[derive(Debug, Subcommand)]
 pub enum Btc1mCmd {
     Status,
@@ -352,14 +352,6 @@ pub struct AuthImportArgs {
 }
 
 #[derive(Debug, Args)]
-pub struct AuthCallbackArgs {
-    #[arg(value_name = "URI")]
-    pub uri: String,
-    #[arg(long)]
-    pub relay: Option<String>,
-}
-
-#[derive(Debug, Args)]
 pub struct AuthLogoutArgs {
     #[arg(long)]
     pub forget: bool,
@@ -396,7 +388,7 @@ pub struct EventsShowArgs {
 pub struct EventsHistoryArgs {
     pub id: String,
     #[arg(long, default_value = "1w")]
-    /// `daily`, `weekly`, `monthly` or `all`.
+    /// Window such as `1d`, `1w` or `1m`; anything else returns the whole history.
     pub period: String,
 }
 
@@ -485,7 +477,7 @@ pub enum UsersCmd {
 pub struct UsersShowArgs {
     pub user: String,
     #[arg(long, default_value = "1d")]
-    /// `daily`, `weekly`, `monthly` or `all`.
+    /// Window such as `1d`, `1w` or `1m`; anything else returns the whole history.
     pub period: String,
 }
 
@@ -493,7 +485,7 @@ pub struct UsersShowArgs {
 pub struct UsersPositionsArgs {
     pub user: String,
     #[arg(long, default_value = "open")]
-    /// `active` or `result`.
+    /// `open` for unsettled positions, `result` for won and lost.
     pub tab: String,
 }
 
@@ -581,8 +573,7 @@ mod tests {
 
     #[test]
     fn there_is_no_charge_command() {
-        // /charge is an expo-router screen, not an API path. Guard against
-        // reintroducing it by accident.
+        // /charge is a screen, not an API path; guard against reintroducing it.
         assert!(Cli::try_parse_from(["sakiyomi", "charge"]).is_err());
     }
 
