@@ -27,3 +27,9 @@ Thumbs.db
 # Python のキャッシュ（CI の py_compile が生成する）
 __pycache__/
 *.pyc
+
+# analysis artifacts are never tracked
+/REPORT.md
+/VERIFICATION.md
+/tools/
+/.local cache-cache/
