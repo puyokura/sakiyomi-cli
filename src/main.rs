@@ -1113,8 +1113,8 @@ fn local_utc_offset_seconds() -> Option<i64> {
     let text = String::from_utf8(out.stdout).ok()?;
     let text = text.trim();
     let (sign, rest) = match text.split_at(1) {
-        (s, r) if s == "+" => (1i64, r),
-        (s, r) if s == "-" => (-1i64, r),
+        ("+", r) => (1i64, r),
+        ("-", r) => (-1i64, r),
         _ => return None,
     };
     if rest.len() != 4 {

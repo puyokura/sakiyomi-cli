@@ -19,8 +19,6 @@ clap = { version = "4", features = ["derive"] }
 toml = "0.8"
 dirs = "6"
 unicode-width = "0.2"
-sha2 = "0.11"
-base64 = "0.23"
 getrandom = "0.4"
 
 [profile.release]
