@@ -203,6 +203,7 @@ sakiyomi events live                              # ライブボード
 sakiyomi events categories                        # カテゴリ 13 件
 sakiyomi events subcategories soccer              # サブカテゴリ
 sakiyomi events updown btc --live                 # updown（BTC 5分）のラウンドと現在価格
+sakiyomi btc1m status                              # LIVE の賭け（BTC 1分）の状態
 
 sakiyomi positions list                           # 自分のポジション（要ログイン）
 sakiyomi positions list --tab result              # タブ指定（active / result）
@@ -297,6 +298,31 @@ sakiyomi events updown btc --live | jq '.rounds[] | select(.status=="open") | .i
 sakiyomi events show 97770
 sakiyomi buy --event 97770 --option 119377 --stake 10 --dry-run
 ```
+### LIVE の賭け（1分ビットコイン）
+
+1.0.45 で追加された 1 分単位の BTC 上下予想です。判定は Chainlink の BTC/USD 価格で、
+受け付けた次の秒の価格を基準に 60 秒後と比べます（`rule` はサーバーが返します）。
+
+```bash
+sakiyomi btc1m status                     # 現在のラウンド・残高・直近の履歴
+sakiyomi btc1m bet --dir up --stake 10    # 次のラウンドに賭ける（コインが減る）
+sakiyomi btc1m lookup <request_id>        # 賭けた結果を id で引く
+sakiyomi btc1m claim <round_id>           # 的中分を受け取る
+sakiyomi btc1m ranking --period daily     # ランキング
+```
+
+`bet` は `--yes` か確認プロンプトが必要です。`request_id` は冪等キーで、省略すると
+18 文字の乱数を作ります。`--request-id` を自分で指定すると、通信が切れたときに
+同じ id で安全に再送できます（同じ id は同じラウンドを返し、二重には賭けません）。
+
+`--stake` はサーバーが返す `min_stake` / `max_stake` の範囲に収まっているか、
+送信前に確認します。既定は 10〜100,000 コインです。
+
+#### これは 1.0.43 には無かった
+
+1.0.43 のwireには `/btc1m` が存在せず、この機能は 1.0.45 で追加されました。
+既存の `/updown/{sym}`（BTC 5分）とは別のエンドポイント群です。`events updown btc`
+が 5 分の予想イベント、`btc1m` が 1 分の賭けで、扱う API もルールも別です。
 ### 広告のコイン
 
 **CLI は広告を出さないし、出せない。** コマンドからも広告の状態を消してある
@@ -593,13 +619,15 @@ state          <- env
 sakiyomi mcp
 ```
 
-stdio の JSON-RPC。`initialize` / `tools/list` / `tools/call` を実装している。ツールは 22 個:
+stdio の JSON-RPC。`initialize` / `tools/list` / `tools/call` を実装している。ツールは 27 個:
 
 ```
 doctor, config, me, events_list, event_history, live_board,
 positions, position_claim, missions, ledger, rankings, notices,
 quizzes_mine, bonus_status, wave_play, quiz_create,
-schedule_list, schedule_add, schedule_remove,
+`schedule_list, schedule_add, schedule_remove,
+btc1m_status, btc1m_ranking, btc1m_lookup,
+btc1m_bet, btc1m_claim,
 buy, sell, claim
 ```
 

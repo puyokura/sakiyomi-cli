@@ -285,6 +285,62 @@ impl Api {
         }
     }
 
+    // ---- btc1m (the LIVE betting game added in 1.0.45) -------------------
+
+    /// `GET /btc1m` — the 1-minute BTC round state.
+    ///
+    /// Not in 1.0.43: the client adds `/btc1m`, `/btc1m/rounds`,
+    /// `/btc1m/rounds/{id}/claim`, `/btc1m/rounds/by-request/{id}` and
+    /// `/btc1m/ranking` (measured against the live server on 2026-12-01).
+    /// The reply carries `current` (the open round), `recent`, `unclaimed`,
+    /// `min_stake`/`max_stake`, `round_ms`, `rate` and the judging `rule`.
+    pub fn btc1m(&self) -> WireRequest {
+        WireRequest::get("/btc1m")
+    }
+
+    /// `POST /btc1m/rounds {dir, stake, request_id}` (,
+    /// timeout 20000).
+    ///
+    /// `request_id` is the idempotency key: the same id returns the same round
+    /// rather than placing a second bet. `dir` is `up` or `down`.
+    pub fn btc1m_place(&self, dir: &str, stake: u64, request_id: &str) -> WireRequest {
+        WireRequest::post("/btc1m/rounds")
+            .body(serde_json::json!({
+                "dir": dir,
+                "stake": stake,
+                "request_id": request_id,
+            }))
+            .timeout_ms(20_000)
+            .money()
+    }
+
+    /// `POST /btc1m/rounds/{id}/claim {currency}` (,
+    /// timeout 15000). `currency` is `coin`, `point` or `trial_point`.
+    pub fn btc1m_claim(&self, round_id: &str, currency: &str) -> WireRequest {
+        let path = format!("/btc1m/rounds/{}/claim", encode_path_segment(round_id));
+        WireRequest::post(path)
+            .body(serde_json::json!({ "currency": currency }))
+            .timeout_ms(15_000)
+            .money()
+    }
+
+    /// `GET /btc1m/rounds/by-request/{request_id}` ().
+    ///
+    /// Answers `{round: null}` for an unknown id rather than a 404, so a null
+    /// round means "no such request", not an error.
+    pub fn btc1m_by_request(&self, request_id: &str) -> WireRequest {
+        let path = format!(
+            "/btc1m/rounds/by-request/{}",
+            encode_path_segment(request_id)
+        );
+        WireRequest::get(path)
+    }
+
+    /// `GET /btc1m/ranking?period=` ().
+    pub fn btc1m_ranking(&self, period: &str) -> WireRequest {
+        WireRequest::get("/btc1m/ranking").query("period", period)
+    }
+
     /// `GET /rankings?period=&kind=profit` ().
     pub fn rankings(&self, period: &str) -> WireRequest {
         WireRequest::get("/rankings")
@@ -584,6 +640,22 @@ pub fn extract_token(resp: &HttpResponse) -> Result<String, String> {
     }
 }
 
+/// 18 characters of lowercase base36, generated from the OS random source.
+pub fn btc1m_request_id() -> String {
+    const ALPHABET: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    let mut bytes = [0u8; 18];
+    // A failure here is not fatal to the caller: it only means this id is not
+    // random. Returning a deterministic fallback would silently risk reusing an
+    // idempotency key, so the error is surfaced instead.
+    if getrandom::fill(&mut bytes).is_err() {
+        return String::new();
+    }
+    bytes
+        .iter()
+        .map(|b| ALPHABET[(*b as usize) % ALPHABET.len()] as char)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -594,6 +666,26 @@ mod tests {
             body,
             raw: String::new(),
         }
+    }
+
+    #[test]
+    fn the_request_id_is_18_lowercase_alphanumerics() {
+        // The server treats the value as an idempotency key rather than parsing
+        // it, but a short id risks a collision and a long one wastes nothing.
+        for _ in 0..8 {
+            let id = btc1m_request_id();
+            assert_eq!(id.len(), 18);
+            assert!(id
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()));
+        }
+    }
+
+    #[test]
+    fn two_request_ids_differ() {
+        let a = btc1m_request_id();
+        let b = btc1m_request_id();
+        assert_ne!(a, b, "18 random characters should not repeat");
     }
 
     #[test]

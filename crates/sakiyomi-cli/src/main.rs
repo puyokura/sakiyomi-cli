@@ -96,6 +96,7 @@ fn run(cli: Cli) -> i32 {
         Command::GiftExchange(a) => cmd_gift_exchange(a, &settings, &cli.global),
         Command::Bonus(c) => cmd_bonus(c, &settings, &cli.global),
         Command::Wave(c) => cmd_wave(c, &settings, &cli.global),
+        Command::Btc1m(c) => cmd_btc1m(c, &settings, &cli.global),
         Command::Quiz(c) => cmd_quiz(c, &settings, &cli.global),
         Command::Schedule(c) => cmd_schedule(c, &settings, &cli.global),
     }
@@ -1856,6 +1857,103 @@ fn cmd_gift_exchange(a: cli::GiftExchangeArgs, settings: &Settings, g: &cli::Glo
     )
 }
 
+// ---- btc1m (the LIVE betting game) ----------------------------------------
+
+/// `btc1m`: the 1-minute BTC up/down game the 1.0.45 app added.
+///
+/// The endpoint family is `/btc1m`, not the older `/updown` one: the app
+/// resolves a round from `GET /btc1m`, places with `POST /btc1m/rounds`, and
+/// collects with `POST /btc1m/rounds/{id}/claim`. Measured against the live
+/// server on 2026-12-01: a bet with an arbitrary idempotency key was accepted,
+/// settled 60 seconds later, and paid out through the claim.
+fn cmd_btc1m(c: cli::Btc1mCmd, settings: &Settings, g: &cli::Global) -> i32 {
+    match c {
+        cli::Btc1mCmd::Status => read(settings, g, |api| api.btc1m()),
+        cli::Btc1mCmd::Ranking(a) => read(settings, g, |api| api.btc1m_ranking(&a.period)),
+        cli::Btc1mCmd::Lookup(a) => read(settings, g, |api| api.btc1m_by_request(&a.request_id)),
+        cli::Btc1mCmd::Bet(a) => cmd_btc1m_bet(a, settings, g),
+        cli::Btc1mCmd::Claim(a) => {
+            if !matches!(a.currency.as_str(), "coin" | "point" | "trial_point") {
+                eprintln!("error: --currency must be coin, point or trial_point");
+                return code::USAGE;
+            }
+            let req = {
+                let api = Api::new(settings.app_version.clone());
+                api.btc1m_claim(&a.round, &a.currency)
+            };
+            money_action(
+                settings,
+                g,
+                req,
+                &format!("claim btc1m round {}", a.round),
+                &format!("round {} in {}", a.round, a.currency),
+            )
+        }
+    }
+}
+
+/// `btc1m bet` — place one bet on the next round.
+///
+/// The live state is read first so the stake can be checked against the
+/// server's own `min_stake` / `max_stake` and so the operator sees the current
+/// round before committing. Under `--dry-run` only that read's absence is
+/// reported; nothing is sent.
+fn cmd_btc1m_bet(a: cli::Btc1mBetArgs, settings: &Settings, g: &cli::Global) -> i32 {
+    if !matches!(a.dir.as_str(), "up" | "down") {
+        eprintln!("error: --dir must be up or down");
+        return code::USAGE;
+    }
+    let request_id = if a.request_id.is_empty() {
+        let id = client::btc1m_request_id();
+        if id.is_empty() {
+            eprintln!("error: could not obtain random bytes for the request id");
+            return code::FAILED;
+        }
+        id
+    } else {
+        a.request_id.clone()
+    };
+
+    let state_req = {
+        let api = Api::new(settings.app_version.clone());
+        api.btc1m()
+    };
+    let (rc, state) = perform_with(settings, g, &state_req, false);
+    let stake_bounds = match (rc, &state) {
+        (code::OK, Some(body)) => {
+            let min = body.get("min_stake").and_then(|v| v.as_u64());
+            let max = body.get("max_stake").and_then(|v| v.as_u64());
+            (min, max)
+        }
+        _ => (None, None),
+    };
+    if let (Some(min), Some(max)) = stake_bounds {
+        if !(min..=max).contains(&a.stake) {
+            eprintln!(
+                "error: --stake must be between {} and {} (the server reports those bounds)",
+                min, max
+            );
+            return code::USAGE;
+        }
+    }
+    let req = {
+        let api = Api::new(settings.app_version.clone());
+        api.btc1m_place(&a.dir, a.stake, &request_id)
+    };
+    let detail = format!(
+        "{} {} coins on the next 1-minute BTC round (request {})",
+        a.dir, a.stake, request_id
+    );
+    let rc = money_action(settings, g, req, "place a btc1m bet", &detail);
+    if rc == code::OK && !g.dry_run {
+        eprintln!(
+            "note: the round settles about 60 seconds after acceptance. \
+             `btc1m lookup {}` reports it, and `btc1m claim <round>` collects a win.",
+            request_id
+        );
+    }
+    rc
+}
 // ---- helpers --------------------------------------------------------------
 
 #[cfg(test)]

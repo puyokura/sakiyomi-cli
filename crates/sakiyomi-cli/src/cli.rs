@@ -170,6 +170,10 @@ pub enum Command {
     #[command(subcommand)]
     Wave(WaveCmd),
 
+    /// The LIVE betting game: 1-minute BTC up/down rounds (GET /btc1m).
+    #[command(subcommand)]
+    Btc1m(Btc1mCmd),
+
     /// Create a quiz (POST /quizzes) and inspect the ones you created.
     #[command(subcommand)]
     Quiz(QuizCmd),
@@ -276,6 +280,56 @@ pub enum WaveCmd {
     Status,
 }
 
+/// `btc1m`: the 1-minute BTC up/down game added in 1.0.45.
+#[derive(Debug, Subcommand)]
+pub enum Btc1mCmd {
+    /// Show the current round and recent history (GET /btc1m).
+    Status,
+    /// Place a bet on the next round (POST /btc1m/rounds). Moves coins.
+    Bet(Btc1mBetArgs),
+    /// Collect a settled win (POST /btc1m/rounds/{id}/claim). Moves coins.
+    Claim(Btc1mClaimArgs),
+    /// Look a request up by its idempotency key.
+    Lookup(Btc1mLookupArgs),
+    /// Leaderboard (GET /btc1m/ranking).
+    Ranking(Btc1mRankingArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct Btc1mBetArgs {
+    /// Which way the price is expected to move: `up` or `down`.
+    #[arg(long, value_name = "DIR")]
+    pub dir: String,
+    /// Coins to stake. The server accepts 10..100000 (its own `min_stake` and
+    /// `max_stake` say the same, and are read live before sending).
+    #[arg(long, value_name = "COINS")]
+    pub stake: u64,
+    /// Idempotency key. Generated when omitted; pass one to retry safely.
+    #[arg(long, default_value = "")]
+    pub request_id: String,
+}
+
+#[derive(Debug, Args)]
+pub struct Btc1mClaimArgs {
+    /// Round id, from `btc1m status`.
+    pub round: String,
+    /// `coin`, `point` or `trial_point`.
+    #[arg(long, default_value = "coin")]
+    pub currency: String,
+}
+
+#[derive(Debug, Args)]
+pub struct Btc1mLookupArgs {
+    /// The idempotency key used when the bet was placed.
+    pub request_id: String,
+}
+
+#[derive(Debug, Args)]
+pub struct Btc1mRankingArgs {
+    /// daily / weekly / monthly / all.
+    #[arg(long, default_value = "daily")]
+    pub period: String,
+}
 #[derive(Debug, Args)]
 pub struct WavePlayArgs {
     /// Round rules 1 or 2. The server refuses anything else with 409.

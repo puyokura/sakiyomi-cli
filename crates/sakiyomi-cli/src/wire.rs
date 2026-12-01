@@ -28,11 +28,11 @@ pub const OPTION_COLORS: &str = "8";
 
 /// Value the client uses for `app_version` in bodies and query strings.
 ///
-/// Evidence: `APP_VERSION` is read from a build-info module
-/// (lines 410998, 502205, 715319). The literal is not inlined in the client,
-/// so this is the `versionName` recorded in REPORT.md §1 rather than a value
-/// read out of the client. Callers can override it.
-pub const APP_VERSION: &str = "1.0.42";
+/// Evidence: first read out of the build-info module; the 1.0.45 decompile
+/// carries the literal inline (`'1.0.45'`), and the release manifest for
+/// versionCode 131 agrees. 1.0.42 was the earlier value when the literal could
+/// not be recovered. Callers can override it.
+pub const APP_VERSION: &str = "1.0.45";
 
 /// HTTP method for a call. The client's helper defaults to GET when the
 /// options object has no `method` key (lines 376788-376793).

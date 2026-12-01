@@ -365,6 +365,45 @@ fn tool_definitions() -> Vec<Value> {
             "The daily login bonus state (GET /ads/reward). Read-only.",
             json!({"type":"object","properties":{}}),
         ),
+tool(
+            "btc1m_status",
+            "The 1-minute BTC up/down round state (GET /btc1m). Read-only.",
+            json!({"type":"object","properties":{}}),
+        ),
+        tool(
+            "btc1m_ranking",
+            "The btc1m leaderboard (GET /btc1m/ranking). Read-only.",
+            json!({"type":"object","properties":{
+                "period": {"type":"string","default":"daily","description":"daily / weekly / monthly / all"}
+            }}),
+        ),
+        tool(
+            "btc1m_lookup",
+            "Look a btc1m round up by its idempotency key (GET /btc1m/rounds/by-request/{id}). Read-only.",
+            json!({"type":"object","properties":{
+                "request_id": {"type":"string"}
+            },"required":["request_id"]}),
+        ),
+        tool(
+            "btc1m_bet",
+            "Place a 1-minute BTC up/down bet (POST /btc1m/rounds). MOVES COINS. Requires confirm=true.",
+            json!({"type":"object","properties":{
+                "dir": {"type":"string","enum":["up","down"]},
+                "stake": {"type":"integer","description":"Coins, bounded by the server's min_stake/max_stake."},
+                "request_id": {"type":"string","description":"Idempotency key. Generated when omitted."},
+                "confirm": {"type":"boolean","description":"Must be true."},
+                "dry_run": {"type":"boolean","default":false}
+            },"required":["dir","stake","confirm"]}),
+        ),
+        tool(
+            "btc1m_claim",
+            "Collect a settled btc1m win (POST /btc1m/rounds/{id}/claim). MOVES COINS. Requires confirm=true.",
+            json!({"type":"object","properties":{
+                "round": {"type":"string"},
+                "currency": {"type":"string","default":"coin","description":"coin / point / trial_point"},
+                "confirm": {"type":"boolean","description":"Must be true."}
+            },"required":["round","confirm"]}),
+        ),
         tool(
             "wave_play",
             "Play one wave round headlessly and collect its coins (POST /minigame/wave/start then /finish). MOVES POINTS. Requires confirm=true.",
@@ -689,6 +728,80 @@ fn call_tool(
                 },
                 Err(e) => Ok(error_result(e.to_string())),
             }
+        }
+        "btc1m_status" => Ok(fetch(&transport, &api.btc1m())),
+        "btc1m_ranking" => {
+            let period = args
+                .get("period")
+                .and_then(|v| v.as_str())
+                .unwrap_or("daily");
+            Ok(fetch(&transport, &api.btc1m_ranking(period)))
+        }
+        "btc1m_lookup" => {
+            let id = str_arg(args, "request_id")?;
+            Ok(fetch(&transport, &api.btc1m_by_request(&id)))
+        }
+        "btc1m_bet" => {
+            require_confirm(args)?;
+            let dir = str_arg(args, "dir")?;
+            if !matches!(dir.as_str(), "up" | "down") {
+                return Err(RpcError::bad_params("dir must be up or down"));
+            }
+            let stake = u64_arg(args, "stake")?;
+            let request_id = args
+                .get("request_id")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_string())
+                .unwrap_or_else(crate::client::btc1m_request_id);
+            if request_id.is_empty() {
+                return Ok(error_result(
+                    "could not obtain random bytes for the request id",
+                ));
+            }
+            let req = api.btc1m_place(&dir, stake, &request_id);
+            if flag(args, "dry_run") {
+                return Ok(text_result(crate::guard::describe(
+                    &req,
+                    transport.base(),
+                    session.token(),
+                )));
+            }
+            let (code, msg) = crate::guard::MoneyGuard::new(
+                &transport,
+                req,
+                format!("btc1m bet {} {}", dir, stake),
+            )
+            .run()
+            .report();
+            Ok(if code == 0 {
+                text_result(format!("{}\nrequest_id: {}", msg, request_id))
+            } else {
+                error_result(msg)
+            })
+        }
+        "btc1m_claim" => {
+            require_confirm(args)?;
+            let round = str_arg(args, "round")?;
+            let currency = args
+                .get("currency")
+                .and_then(|v| v.as_str())
+                .unwrap_or("coin");
+            if !matches!(currency, "coin" | "point" | "trial_point") {
+                return Err(RpcError::bad_params(
+                    "currency must be coin, point or trial_point",
+                ));
+            }
+            let req = api.btc1m_claim(&round, currency);
+            let (code, msg) =
+                crate::guard::MoneyGuard::new(&transport, req, format!("btc1m claim {}", round))
+                    .run()
+                    .report();
+            Ok(if code == 0 {
+                text_result(msg)
+            } else {
+                error_result(msg)
+            })
         }
         "wave_play" => {
             require_confirm(args)?;
