@@ -14,44 +14,52 @@ cargo build --release
 ## クイックスタート
 
 ```sh
-sakiyomi doctor                          # 接続・認証・公開設定を自己診断
-sakiyomi auth import-token --token "$TOKEN"   # アプリで確立したトークンを取り込む
-sakiyomi events list --table             # 予想イベントの一覧
-sakiyomi buy --event 90241 --option 110224 --stake 100 --dry-run
+sakiyomi doctor
+sakiyomi auth import-token --token "$TOKEN"
+sakiyomi events list --table
+sakiyomi events show 90241
 ```
 
-`buy` は実際にポイントを動かす。まず `--dry-run` で送信内容を確認し、実行時は確認プロンプトか `--yes` を付ける。
+`doctor` は接続・認証・公開設定を自己診断する。`auth import-token` は `GET /me` で検証してから状態ファイルへ保存する。
 
 ## コマンド
 
 ```sh
 # 読み取り
-sakiyomi events list [--table]           # 一覧（既定 JSON）
-sakiyomi events show <id>                # 板（mode の選択肢と prob）
-sakiyomi events history <id> [--period]  # 価格・確率の履歴
-sakiyomi positions list [--tab result]   # 自分のポジション
-sakiyomi ledger [--currency coin]        # ポイント・コインの台帳
-sakiyomi missions / notices / rankings / users / blocks
+sakiyomi events list
+sakiyomi events show <id>
+sakiyomi events history <id> --period 1w
+sakiyomi positions list --tab active
+sakiyomi ledger list --currency coin
+sakiyomi missions list
+sakiyomi notices list
+sakiyomi rankings list --period weekly
+sakiyomi users show <user> --period 1w
+sakiyomi users positions <user> --tab open
+sakiyomi blocks list
+sakiyomi events live
 
-# 金銭が動く操作（いずれも --dry-run と --yes に対応）
-sakiyomi buy    --event <id> --option <id> --stake <n>
-sakiyomi sell   --position <id>
-sakiyomi claim  --position <id>              # 的中分の払い戻し（all も可）
+# コインが動く操作（いずれも --dry-run と --yes に対応）
+sakiyomi buy --event <id> --option <id> --stake <n>
+sakiyomi sell <position_id>
+sakiyomi positions claim <position_id>
+sakiyomi claim <mission_id>
 sakiyomi transfer --to <user> --amount <n> --message <text>
-sakiyomi invite-claim --code <code>
+sakiyomi invite-claim <code>
 sakiyomi gift-exchange --batch <id> --items <json>
 
 # コインを増やす
-sakiyomi bonus status                    # ログインボーナス・ミニゲームの残り
-sakiyomi wave play                       # ミニゲームを画面なしで遊ぶ
-sakiyomi btc1m status                    # 1 分 BTC のラウンドと残高
-sakiyomi btc1m bet --dir up --stake 10   # 次のラウンドに賭ける
-sakiyomi btc1m claim <round_id>          # 的中分を受け取る
+sakiyomi bonus status
+sakiyomi wave play
+sakiyomi btc1m status
+sakiyomi btc1m bet --dir up --stake 10
+sakiyomi btc1m lookup <request_id>
+sakiyomi btc1m claim <round_id>
 
 # 予約
 sakiyomi schedule add --at 2026-12-01T12:00+09:00 --event <id> --option <id> --stake <n>
 sakiyomi schedule list
-sakiyomi schedule run                    # 常駐して待つ（--once で 1 回だけ）
+sakiyomi schedule run
 ```
 
 | 終了コード | 意味 |
@@ -64,7 +72,9 @@ sakiyomi schedule run                    # 常駐して待つ（--once で 1 回
 | 5 | 結果不明（送信後に切断。再実行しないこと） |
 | 6 | 未認証・認証切れ |
 
-`--stake` はコイン、`buy` の `--stake` もコインで、ポイントではない。範囲は 10〜100,000。
+`buy` も `btc1m bet` も `--stake` はコインで、ポイントではない。`buy` の範囲は 10〜100,000 で、`btc1m` はサーバーが返す `min_stake` / `max_stake` を送信前に検査する。
+
+`--period` は `1d` / `1w` / `1m` のような窓を取る `events history` と `users show` 向けで、それ以外の値は全期間を返す。`positions` と `users positions` の `--tab` は別物で、`positions` は `active` / `result`、`users positions` は `open` / `result` を取る。
 
 ## 設定・認証
 
@@ -79,8 +89,8 @@ sakiyomi schedule run                    # 常駐して待つ（--once で 1 回
 ログインは `auth import-token` のみ。CLI 自身は OAuth を回さない。
 
 ```sh
-sakiyomi auth import-token --token "$TOKEN"   # GET /me で検証してから保存
-sakiyomi auth status                          # 保存済みかどうか
+sakiyomi auth import-token --token "$TOKEN"
+sakiyomi auth status
 sakiyomi auth logout
 ```
 
