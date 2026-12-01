@@ -1,37 +1,33 @@
-# ローカルの作業ディレクトリは履歴に入れない
-/*.apk
-/*.xapk
+# build output
+/target/
+/tmp/
+
+# local working directories
 /apk/
 /decode/
 /jadx/
 /analysis/
 /work/
-/tmp/
-/target/
-# バージョン別の検体ディレクトリ
 /1.0.*/
+/REPORT.md
+/VERIFICATION.md
+/tools/
+/AGENTS.md
+/tmp_sites.txt
+/*.apk
+/*.xapk
 
-# 資格情報・状態ファイル
+# local state and credentials
 *.token
 config.toml
 .sakiyomi.local*
 
-# エディタ・OS
+# editor and OS
 .DS_Store
 Thumbs.db
 .idea/
 .vscode/
 
-# 作業環境の仕様書・一時メモは公開しない
-/AGENTS.md
-/tmp_sites.txt
-
-# Python のキャッシュ（CI の py_compile が生成する）
+# python caches
 __pycache__/
 *.pyc
-
-# analysis artifacts are never tracked
-/REPORT.md
-/VERIFICATION.md
-/tools/
-/.local cache-cache/
