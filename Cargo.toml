@@ -1,19 +1,17 @@
-[workspace]
-resolver = "2"
-members = ["crates/sakiyomi-cli"]
-# Scratch prototypes under tmp/ are not part of the shipped workspace.
-exclude = ["tmp"]
-
-[workspace.package]
+[package]
+name = "sakiyomi-cli"
 version = "0.7.1"
 edition = "2021"
 rust-version = "1.85"
 license = "AGPL-3.0-only"
-description = "Unofficial headless client for the saKIYOMI mobile API"
+description = "Unofficial headless client for the saKIYOMI prediction API"
+publish = false
 
-[workspace.dependencies]
-sakiyomi-cli = { path = "crates/sakiyomi-cli" }
+[[bin]]
+name = "sakiyomi"
+path = "src/main.rs"
 
+[dependencies]
 ureq = { version = "3", features = ["json"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
