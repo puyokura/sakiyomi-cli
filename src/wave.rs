@@ -1,61 +1,21 @@
-// SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (C) 2026 puyokura
-
-// This file is part of sakiyomi-cli, released under the GNU Affero General Public
-// License v3.0 only. See LICENSE for the full text.
-
-//! The wave minigame, played without a screen.
-//!
-//! The app renders the game and reports a list of tap timestamps; the server
-//! replays that list against its own copy of the level and decides the outcome.
-//! So the only thing needed to play headlessly is a tap list the replay accepts,
-//! which means reproducing the level's physics rather than faking a result.
-//!
-//! Every constant and formula below was read out of the client:
-//!
-//! | what | value | source |
-//! |---|---|---|
-//! | `PAD` | 120 | 502612 |
-//! | `PIER_X` | 180 | 502586 |
-//! | `FIELD_W` / `EDGE` | 360 / 18 | 502576, 502592 |
-//! | `ROWS` / `LIMIT_MS` | 8 / 30000 | 502578, 502580 |
-//! | `JUMP_MS` / `LAND_TOL` | 220 / 6 | 502582, 502588 |
-//! | island left edge | `((x0+PAD+dir·speed·t/1000) mod period) − PAD` | 502642 |
-//! | landing tolerance | `tier ? 5−tier : LAND_TOL` | 503003 |
-//! | ride deadline | `dir>0 ? FIELD_W−EDGE : EDGE`, `t0+ceil(dist·1000/speed)` | 502743 |
-//! | stand offset clamp | `clamp(off, min(14,w/2), w−min(14,w/2))` | 502669 |
-//!
-//! Verified against the live server: a clear pays `free_coins` (20) once per day,
-//! and a second clear that day pays nothing.
-
 use serde_json::Value;
 
-/// Padding subtracted after the period wrap.
 const PAD: f64 = 120.0;
-/// Where the runner stands before the first jump.
 const PIER_X: f64 = 180.0;
-/// Horizontal bound used by the drift calculation.
 const FIELD_W: f64 = 360.0;
 const EDGE: f64 = 18.0;
-/// Rows to clear.
 const ROWS: usize = 8;
-/// The replay treats a tap past this as too late.
 const LIMIT_MS: f64 = 30_000.0;
-/// Airborne time per jump.
 const JUMP_MS: f64 = 220.0;
-/// Landing tolerance when the level has no tier.
 const LAND_TOL: f64 = 6.0;
 
-/// One island on one row.
 #[derive(Debug, Clone)]
 struct Island {
     x0: f64,
     w: f64,
-    /// Standable for this long before it crumbles; absent means never.
     crumble_ms: Option<f64>,
 }
 
-/// One row of the level.
 #[derive(Debug, Clone)]
 struct Row {
     dir: f64,
@@ -64,7 +24,6 @@ struct Row {
     islands: Vec<Island>,
 }
 
-/// The level a `start` call returned.
 #[derive(Debug, Clone)]
 pub struct Level {
     rows: Vec<Row>,
@@ -72,11 +31,6 @@ pub struct Level {
 }
 
 impl Level {
-    /// Parse the `level` object out of a `POST /minigame/wave/start` reply.
-    ///
-    /// Returns `None` when the reply carries no usable level instead of
-    /// substituting an empty one: an invented level produces tap times the server
-    /// rejects, which then looks like a game defect rather than a parse failure.
     pub fn from_start(body: &Value) -> Option<Self> {
         let level = body.get("level")?;
         let raw = level.get("rows")?.as_array()?;
@@ -116,20 +70,16 @@ impl Level {
         }
     }
 
-    /// Left edge of island `i` on `row` at time `t`.
     fn island_left(&self, row: &Row, i: usize, t: f64) -> f64 {
         let p = row.islands[i].x0 + PAD + row.dir * row.speed * t / 1000.0;
         (p % row.period + row.period) % row.period - PAD
     }
 
-    /// Stand offset clamp: `Math.min(14, w/2)`, so the margin is
-    /// half the island width capped at 14 — not 14 halved.
     fn stand_off(w: f64, off: f64) -> f64 {
         let m = (w / 2.0).min(14.0);
         off.max(m).min(w - m)
     }
 
-    /// Where the runner is at time `t`.
     fn tako_x(&self, s: &State, t: f64) -> f64 {
         match s.mode {
             Mode::Stand => {
@@ -148,7 +98,6 @@ impl Level {
         }
     }
 
-    /// Which island a landing at `x` hits, if any.
     fn landing_island(&self, row_idx: usize, x: f64, t: f64) -> Option<usize> {
         if row_idx >= self.rows.len() {
             return None;
@@ -164,7 +113,6 @@ impl Level {
         None
     }
 
-    /// When the current ride reaches the edge.
     fn drift_at(&self, r: usize, i: usize, off: f64, t0: f64) -> Option<f64> {
         if r < 1 {
             return None;
@@ -179,7 +127,6 @@ impl Level {
         Some(t0 + (dist * 1000.0 / row.speed).ceil())
     }
 
-    /// Apply one tap at time `t`.
     fn tap(&self, s: &State, t: f64) -> State {
         if s.mode != Mode::Stand || t >= LIMIT_MS || s.row >= ROWS {
             return s.clone();
@@ -210,13 +157,6 @@ impl Level {
         next
     }
 
-    /// Advance the state to time `t`.
-    ///
-    /// A miss ends the round. The app instead respawns the runner on a safe spot
-    /// and continues; a replay built from a tap list cannot express that, because
-    /// the respawn depends on the row and the clock. Stopping at the first miss
-    /// keeps the generated list honest: every tap it emits is one the server
-    /// also accepts as a landing.
     fn advance(&self, s0: &State, t: f64) -> State {
         let mut s = s0.clone();
         for _ in 0..1000 {
@@ -257,8 +197,6 @@ impl Level {
                     match deadline {
                         Some(d) if d > at => s.until = d,
                         _ => {
-                            // Already past the edge or crumbled: the ride ends
-                            // immediately, before any further tap can land.
                             s.mode = Mode::Over;
                             return s;
                         }
@@ -276,11 +214,6 @@ impl Level {
         s
     }
 
-    /// Find a tap list that clears the level, or `None`.
-    ///
-    /// Greedy rather than exhaustive: at each row, scan forward from the current
-    /// time for the earliest tap that lands. The geometry is deterministic, so
-    /// the same level always yields the same list.
     pub fn solve(&self) -> Option<Vec<u64>> {
         let mut s = State::default();
         let mut taps: Vec<u64> = Vec::new();
@@ -314,20 +247,12 @@ impl Level {
         }
     }
 
-    /// Time of the last tap a solved list depends on. Finishing before it has
-    /// passed in real time makes the replay treat the remaining taps as future
-    /// and record no clear — the failure mode this value exists to prevent.
     pub fn settle_ms(taps: &[u64]) -> u64 {
         let last = taps.last().copied().unwrap_or(0);
         last + JUMP_MS as u64 + 1
     }
 }
 
-/// The replay's states.
-///
-/// The app also has a fall state (code 2). It is absent here on purpose: a
-/// respawn position depends on the row and the clock, which a replayed tap list
-/// cannot express, so a miss ends the round instead.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Stand,
@@ -336,14 +261,8 @@ pub enum Mode {
     Over,
 }
 
-// The codes are part of the recovered contract and are asserted by the tests;
-// nothing in the solver branches on them.
 #[cfg_attr(not(test), allow(dead_code))]
 impl Mode {
-    /// The integer the app stores in `mode`.
-    ///
-    /// Explicit rather than `as u8`: the variant order no longer matches the
-    /// app's numbering once the unused fall state is dropped.
     pub fn code(self) -> u8 {
         match self {
             Mode::Stand => 0,
@@ -353,11 +272,9 @@ impl Mode {
         }
     }
 
-    /// The app's fall state, kept for the contract table.
     pub const FALL_CODE: u8 = 2;
 }
 
-/// The replay's mutable state.
 #[derive(Debug, Clone)]
 pub struct State {
     mode: Mode,
@@ -365,8 +282,6 @@ pub struct State {
     isl: i32,
     off: f64,
     t0: f64,
-    /// For a jump this is the landing time; for a stand it is the deadline the
-    /// runner can stay on the island.
     until: f64,
     x0: f64,
     hit: bool,
@@ -390,11 +305,6 @@ impl Default for State {
 }
 #[cfg(test)]
 mod tests {
-    // Fixtures for the wave solver. The level is a real `POST /minigame/wave/start`
-    // reply (tier 3, rules_version 1). The assertions check the properties the
-    // replay guarantees (ordering, bounds) rather than one exact number list: the
-    // greedy scan has no single correct answer, and any list the server accepts is
-    // valid.
 
     use super::*;
 
@@ -429,8 +339,6 @@ mod tests {
 
     #[test]
     fn a_reply_without_a_level_is_not_invented() {
-        // No `level` key, or empty rows: both must be None rather than an empty
-        // level, because tap times from an invented level are rejected.
         assert!(Level::from_start(&serde_json::json!({"play_id": 1})).is_none());
         assert!(Level::from_start(&serde_json::json!({"level": {"rows": []}})).is_none());
         assert!(Level::from_start(&serde_json::json!({"level": {"rows": [{"dir": 1}]}})).is_none());
@@ -455,8 +363,6 @@ mod tests {
 
     #[test]
     fn settle_time_covers_the_last_tap() {
-        // Finishing before the taps have happened in real time makes the replay
-        // record no clear, which is easy to mistake for a broken solver.
         let taps = [100u64, 500];
         assert!(Level::settle_ms(&taps) > 500, "must pass the last tap");
         assert_eq!(Level::settle_ms(&[]), JUMP_MS as u64 + 1);
@@ -464,11 +370,6 @@ mod tests {
 
     #[test]
     fn mode_codes_are_distinct() {
-        // 502600-502609: the app stores these as integers, so the codes are part
-        // of the contract even though this solver never uses the fall state
-        // (a respawn cannot be expressed in a replay, so a miss ends the round).
-        // Removing the unused fall state renumbered the enum, so the codes are
-        // declared explicitly instead of being implied by the variant order.
         assert_eq!(Mode::Stand.code(), 0);
         assert_eq!(Mode::Jump.code(), 1);
         assert_eq!(Mode::Clear.code(), 3);

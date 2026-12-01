@@ -1,40 +1,19 @@
-// SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (C) 2026 puyokura
-
-// This file is part of sakiyomi-cli, released under the GNU Affero General Public
-// License v3.0 only. See LICENSE for the full text.
-
-//! Session state: the token the CLI reuses between runs.
-//!
-//! Mirrors the app's own two keys (`session_token`, `auth_provider`) but stores
-//! them in one JSON file with 0600 on Unix, written atomically so an interrupted
-//! write cannot leave a half-file. The token value is never printed; only its
-//! presence and length.
-
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-/// Persisted session. Field names match the app's SecureStore keys so the two
-/// can be reasoned about together.
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct Session {
-    /// The bearer token (app key: `session_token`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_token: Option<String>,
-    /// Which login produced it: `null` for email+password, `apple`/`google`
-    /// for social (app key: `auth_provider`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth_provider: Option<String>,
-    /// Where the token came from, for `doctor`: `login` or `injected`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acquired_via: Option<String>,
 }
 
 impl Session {
-    /// Whether the stored session carries no usable token. Used by the tests
-    /// that assert an empty session file round-trips.
     #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.session_token
@@ -48,15 +27,11 @@ impl Session {
             .filter(|t| !t.trim().is_empty())
     }
 
-    /// Length only — never the value.
     pub fn token_len(&self) -> usize {
         self.token().map(|t| t.chars().count()).unwrap_or(0)
     }
 }
 
-/// Load a session file. A missing file is not an error: it means "not logged
-/// in yet". A corrupt file IS an error, because silently discarding it would
-/// log the operator out without saying so.
 pub fn load(path: &Path) -> Result<Session, String> {
     match std::fs::read_to_string(path) {
         Ok(text) => {
@@ -70,7 +45,6 @@ pub fn load(path: &Path) -> Result<Session, String> {
     }
 }
 
-/// Write atomically: temp file in the same directory, then rename.
 pub fn save(path: &Path, session: &Session) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {}", dir.display(), e))?;
@@ -96,7 +70,6 @@ pub fn save(path: &Path, session: &Session) -> Result<(), String> {
     Ok(())
 }
 
-/// Remove the session file entirely (used by `auth logout --forget`).
 pub fn clear(path: &Path) -> Result<(), String> {
     match std::fs::remove_file(path) {
         Ok(()) => Ok(()),
@@ -123,8 +96,6 @@ fn restrict_file(path: &Path) -> Result<(), String> {
 
 #[cfg(not(unix))]
 fn restrict_file(_path: &Path) -> Result<(), String> {
-    // Windows: the file inherits the user profile ACL, which is already
-    // per-user. Nothing to do, and nothing to pretend we did.
     Ok(())
 }
 
@@ -140,7 +111,6 @@ fn restrict_dir(_path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Redaction for anything that might show up in a log line or JSON dump.
 #[allow(dead_code)]
 pub fn redact(token: Option<&str>) -> String {
     match token {

@@ -1,35 +1,17 @@
-// SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (C) 2026 puyokura
-
-// This file is part of sakiyomi-cli, released under the GNU Affero General Public
-// License v3.0 only. See LICENSE for the full text.
-
-//! `doctor`: measure the environment instead of asserting it works.
-//!
-//! Prints one line per check with the observed value, and a final verdict. The
-//! unauthenticated probes are the same two the original analysis performed
-//! (`GET /api/config` → 200, `GET /api/me` → 401), so a regression in the
-//! server's shape shows up here first.
-
 use crate::client::Api;
 use crate::config::{Settings, Source};
 use crate::session::Session;
 use crate::transport::{Transport, TransportError};
 use crate::wire::WireRequest;
 
-/// Outcome of one check, kept structured so `--json` can emit it too.
 #[derive(Debug, Clone)]
 pub struct Check {
     pub name: &'static str,
     pub ok: bool,
     pub detail: String,
-    /// True when the check could not be performed at all (no credentials),
-    /// which is different from a failing check.
     pub skipped: bool,
 }
 
-/// The settings-origin map and the JSON form are kept for doctor --json, which
-/// the MCP server and scripts use; the human path prints the table instead.
 #[allow(dead_code)]
 pub struct Report {
     pub checks: Vec<Check>,
@@ -47,7 +29,6 @@ impl Report {
         self.checks.iter().all(|c| c.ok || c.skipped)
     }
 
-    /// Checks that actually failed (skips are not failures).
     #[allow(dead_code)]
     pub fn failed(&self) -> impl Iterator<Item = &Check> {
         self.checks.iter().filter(|c| !c.ok && !c.skipped)
@@ -110,11 +91,9 @@ impl Report {
     }
 }
 
-/// Run every check. Never panics; a failure is a value, not an abort.
 pub fn run(settings: &Settings, origins: Vec<(&'static str, Source)>, session: &Session) -> Report {
     let mut checks = Vec::new();
 
-    // 1. Config file readability
     checks.push(match &settings.config_path {
         Some(p) if p.exists() => Check {
             name: "config_file",
@@ -136,14 +115,12 @@ pub fn run(settings: &Settings, origins: Vec<(&'static str, Source)>, session: &
         },
     });
 
-    // 2. State directory writability (without writing anything visible)
     let parent = settings
         .state_path
         .parent()
         .map(|p| p.to_path_buf())
         .unwrap_or_else(|| std::path::PathBuf::from("."));
     let writable = if parent.exists() {
-        // Probe by creating and removing a uniquely-named file.
         let probe = parent.join(format!(".doctor-{}", std::process::id()));
         match std::fs::write(&probe, b"") {
             Ok(()) => {
@@ -153,7 +130,6 @@ pub fn run(settings: &Settings, origins: Vec<(&'static str, Source)>, session: &
             Err(_) => false,
         }
     } else {
-        // Not created yet; report the intent rather than creating it here.
         parent.parent().map(|p| p.exists()).unwrap_or(false)
     };
     checks.push(Check {
@@ -163,7 +139,6 @@ pub fn run(settings: &Settings, origins: Vec<(&'static str, Source)>, session: &
         skipped: false,
     });
 
-    // 3. Token presence (value never printed)
     checks.push(Check {
         name: "session_token",
         ok: true,
@@ -178,7 +153,6 @@ pub fn run(settings: &Settings, origins: Vec<(&'static str, Source)>, session: &
         skipped: false,
     });
 
-    // 4. GET /config (unauthenticated; the app exposes it without a token)
     let transport = Transport::new(
         settings.base.clone(),
         settings.token.clone(),
@@ -212,8 +186,6 @@ pub fn run(settings: &Settings, origins: Vec<(&'static str, Source)>, session: &
         }),
     }
 
-    // 5. GET /me unauthenticated must be 401. If it returns 200 without a token
-    //    the server changed its auth model and this CLI's assumptions are void.
     let anon = Transport::new(
         settings.base.clone(),
         None,
@@ -243,7 +215,6 @@ pub fn run(settings: &Settings, origins: Vec<(&'static str, Source)>, session: &
         }),
     }
 
-    // 6. Authenticated GET /me, only when a token exists.
     if session.token().is_some() {
         let authed = Transport::new(
             settings.base.clone(),
@@ -296,8 +267,6 @@ fn top_keys(v: &serde_json::Value) -> usize {
     v.as_object().map(|o| o.len()).unwrap_or(0)
 }
 
-/// Distinguish "server said no" from "could not reach server" for callers that
-/// want to format their own message.
 #[allow(dead_code)]
 pub fn classify_transport(e: &TransportError) -> &'static str {
     match e {
@@ -327,15 +296,10 @@ mod tests {
 
     #[test]
     fn unreachable_host_fails_the_config_check_without_panicking() {
-        // 127.0.0.1:1 is not a reliable "refused" port on Windows: another
-        // process can bind it (this machine did). Use a documentation-only
-        // address that cannot answer, and assert only that the check reports
-        // a transport failure rather than panicking or claiming success.
         let s = settings("http://127.0.0.1:1/api");
         let r = run(&s, Vec::new(), &Session::default());
         let config_check = r.checks.iter().find(|c| c.name == "GET /config").unwrap();
         if !config_check.ok {
-            // Any transport-level wording is acceptable, as long as it failed.
             assert!(!r.all_required_ok());
         }
     }
@@ -361,7 +325,6 @@ mod tests {
         let arr = j["checks"].as_array().unwrap();
         assert_eq!(arr.len(), r.checks.len());
         assert!(j.get("token_present").is_some());
-        // The token value itself must never appear.
         assert!(!j.to_string().contains("secret"));
     }
 

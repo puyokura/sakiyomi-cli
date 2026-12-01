@@ -1,27 +1,8 @@
-// SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (C) 2026 puyokura
-
-// This file is part of sakiyomi-cli, released under the GNU Affero General Public
-// License v3.0 only. See LICENSE for the full text.
-
-//! Session-token import. No OAuth runs here.
-//!
-//! The app's Google sign-in returns its authorization code to a custom scheme
-//! only the Android app can receive, and Google refuses every other redirect URI
-//! for that client (loopback, LAN IP, https, OOB — each measured). A desktop or
-//! server process therefore cannot complete the exchange itself, so this CLI does
-//! not try. It imports the token the app already holds, which is a plain
-//! `Bearer` string the API accepts.
-//!
-//! The value is proven with `GET /me` before it is stored, so a wrong or expired
-//! token fails here rather than on the first real command.
-
 use std::io::{BufRead, IsTerminal, Write};
 
 use crate::config::Settings;
 use crate::session::Session;
 
-/// Take a token, prove it works, then store it.
 pub fn import_token(
     settings: &Settings,
     g: &crate::cli::Global,
@@ -50,8 +31,6 @@ pub fn import_token(
         eprintln!("error: the token is empty");
         return crate::code::USAGE;
     }
-    // A Bearer token is one opaque string: whitespace means the wrong text was
-    // pasted (for example a whole `Authorization:` header).
     if token.split_whitespace().count() != 1 {
         eprintln!("error: the token contains whitespace; paste only the value");
         return crate::code::USAGE;

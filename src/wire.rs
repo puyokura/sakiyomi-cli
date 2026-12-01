@@ -1,44 +1,11 @@
-// SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (C) 2026 puyokura
-
-// This file is part of sakiyomi-cli, released under the GNU Affero General Public
-// License v3.0 only. See LICENSE for the full text.
-
-//! Wire-level constants and request construction.
-//!
-//! Absent values are deliberately not sent
-//! (`the API surface`) and recorded with its source line in
-//! `this module`. Nothing here is guessed: if a header or a
-//! default is not visible in the client, it is absent rather than invented.
-
-/// Base URL of the API, as concatenated in the client.
-///
-/// Evidence: line 377584 `r4 = 'https://sakiyomi.app/api'` is stored into the
-/// closure that owns the request helper, and the helper concatenates that
-/// constant with the path and no separator (lines 376779-376782).
 pub const DEFAULT_BASE: &str = "https://sakiyomi.app/api";
 
-/// Fixed header value the client sends on every request.
-///
-/// Evidence: line 376798 `'x-prob-display': '100'`. Never varied anywhere in
-/// the client; a single literal.
 pub const PROB_DISPLAY: &str = "100";
 
-/// Value of `x-option-colors`.
-///
-/// Evidence: line 376798 builds the header as `String(OPTION_COLORS_KNOWN)`,
-/// and the theme module binds that export to the number 8 at line 384099
-/// (`r0 = 8; var _closure0_slot9 = r0;`) with the getter for
-/// `OPTION_COLORS_KNOWN` reading slot 9 (lines 383380-383410).
 pub const OPTION_COLORS: &str = "8";
 
-/// Value the client uses for `app_version` in bodies and query strings.
-///
-/// Matches the version the current app reports. Callers can override it.
 pub const APP_VERSION: &str = "1.0.45";
 
-/// HTTP method for a call. The client's helper defaults to GET when the
-/// options object has no `method` key (lines 376788-376793).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
     Get,
@@ -56,7 +23,6 @@ impl Method {
     }
 }
 
-/// A fully-resolved request, before it touches the network.
 #[derive(Debug, Clone)]
 pub struct WireRequest {
     pub method: Method,
@@ -64,8 +30,6 @@ pub struct WireRequest {
     pub query: Vec<(String, String)>,
     pub body: Option<serde_json::Value>,
     pub timeout_ms: Option<u64>,
-    /// Whether this request changes money or state in a way that must not be
-    /// retried. Set by the caller that constructs the request.
     pub money: bool,
 }
 
@@ -123,9 +87,6 @@ impl WireRequest {
         self
     }
 
-    /// Serialize the query string the way the client's `qs()` helper does:
-    /// `?k=v&k=v` with both sides percent-encoded, appended only when there is
-    /// at least one pair (lines 377388-377470).
     pub fn query_string(&self) -> String {
         if self.query.is_empty() {
             return String::new();
@@ -142,14 +103,11 @@ impl WireRequest {
         out
     }
 
-    /// Full URL: base + path + query. The client concatenates with no
-    /// separator, so `path` must begin with `/` (line 376779-376782).
     pub fn url(&self, base: &str) -> String {
         let base = base.trim_end_matches('/');
         format!("{}{}{}", base, self.path, self.query_string())
     }
 
-    /// Headers, exactly as the client builds them.
     pub fn headers(&self, token: Option<&str>) -> Vec<(String, String)> {
         let mut h = vec![
             ("content-type".to_string(), "application/json".to_string()),
@@ -157,15 +115,12 @@ impl WireRequest {
             ("x-prob-display".to_string(), PROB_DISPLAY.to_string()),
         ];
         if let Some(t) = token {
-            // Evidence: line 376814 concatenates 'Bearer ' with the token.
             h.push(("authorization".to_string(), format!("Bearer {}", t)));
         }
         h
     }
 }
 
-/// Percent-encode a query component. `encodeURIComponent` leaves
-/// `A-Za-z0-9-_.!~*'()` alone; the client uses it on both key and value.
 fn encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
@@ -181,20 +136,10 @@ fn encode(s: &str) -> String {
     out
 }
 
-/// Percent-encode a path segment the way the client does for ids that are
-/// interpolated into a URL (it calls `encodeURIComponent` there: lines
-/// 496710-496714, 499439-499449).
 pub fn encode_path_segment(s: &str) -> String {
     encode(s)
 }
 
-/// Coerce an id string to the JSON type the app sends.
-///
-/// The ids are JSON numbers (`{"id": 44775, "options":[{"id":59383}]}`,
-/// observed live), and `option_id` is passed straight through from that number
-///. Sending `"59383"` instead of `59383` would be a
-/// different request than the app makes, so an all-digit value becomes a number
-/// and anything else stays a string rather than being silently mangled.
 pub fn id_value(raw: &str) -> serde_json::Value {
     let trimmed = raw.trim();
     if !trimmed.is_empty() && trimmed.bytes().all(|b| b.is_ascii_digit()) {
@@ -247,7 +192,6 @@ mod tests {
             req.url("https://sakiyomi.app/api"),
             "https://sakiyomi.app/api/events"
         );
-        // A trailing slash on the base must not double up.
         assert_eq!(
             req.url("https://sakiyomi.app/api/"),
             "https://sakiyomi.app/api/events"

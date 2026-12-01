@@ -1,38 +1,6 @@
-// SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (C) 2026 puyokura
-
-// This file is part of sakiyomi-cli, released under the GNU Affero General Public
-// License v3.0 only. See LICENSE for the full text.
-
-//! Output rendering.
-//!
-//! Two formats, one default: JSON (machine-first, since the main consumer is a
-//! program) and a human table behind `--table`.
-//!
-//! Table rules:
-//! * columns are discovered from the union of keys, ordered by first appearance
-//!   so the server's own ordering survives (sorted output would rearrange a
-//!   payload the operator is trying to read in context);
-//! * widths come from the measured display width of the content and are never
-//!   capped, so nothing is ever truncated with an ellipsis;
-//! * a row wider than the terminal wraps its widest cell onto continuation
-//!   lines instead of cutting it;
-//! * numbers are right-aligned, everything else left-aligned;
-//! * East Asian wide characters count as two columns.
-
 use serde_json::Value;
 use unicode_width::UnicodeWidthStr;
 
-/// Redact anything credential-shaped in a JSON tree.
-///
-/// Applied inside [`to_json`] and [`to_table`] — the single chokepoint every
-/// value passes through — rather than per command. Per-command redaction is a
-/// known failure mode: a new command that echoes a server object is then
-/// unredacted by default.
-///
-/// Keys are matched case-insensitively, both exactly and by suffix, so
-/// `session_token`, `access_token`, `id_token` and `password` all match without
-/// having to enumerate every variant the server might return.
 pub fn redact(value: &Value) -> Value {
     const EXACT: &[&str] = &[
         "token",
@@ -70,9 +38,6 @@ pub fn redact(value: &Value) -> Value {
             let mut out = serde_json::Map::with_capacity(map.len());
             for (k, v) in map {
                 if is_secret(k) {
-                    // Presence and size only. `chars` is used because the JSON
-                    // key says so explicitly; a byte count would be a different
-                    // number for the same string.
                     let chars = match v {
                         Value::String(s) => s.chars().count(),
                         _ => 0,
@@ -92,23 +57,11 @@ pub fn redact(value: &Value) -> Value {
     }
 }
 
-/// Render a value as pretty JSON, with credentials redacted. Deterministic for
-/// a given input because serde_json's map preserves insertion order (the
-/// `preserve_order` feature is enabled), so the server's own key order survives.
 pub fn to_json(value: &Value) -> String {
     let safe = redact(value);
     serde_json::to_string_pretty(&safe).unwrap_or_else(|e| format!("{{\"error\":\"{}\"}}", e))
 }
 
-/// Render a value as a table. Scalars and flat objects become one row; arrays of
-/// objects become one row per element.
-///
-/// A wrapper object whose *only* array-of-objects member is the payload
-/// (`{"events": [...], "next_ids": [...]}`) is unwrapped to that array: printing
-/// the whole API envelope as a two-row key/value table is technically lossless
-/// but unreadable, which defeats the purpose of the table view. When more than
-/// one array is present the object is shown as key/value, because guessing
-/// which one the caller wants would hide the others.
 pub fn to_table(value: &Value) -> String {
     let value = redact(value);
     let value = unwrap_single_array(value);
@@ -119,8 +72,6 @@ pub fn to_table(value: &Value) -> String {
             } else if items.iter().all(|v| !v.is_object() && !v.is_array()) {
                 scalar_table(items)
             } else {
-                // Mixed or nested: fall back to one column of compact JSON, which
-                // is still lossless.
                 one_column(items)
             }
         }
@@ -129,7 +80,6 @@ pub fn to_table(value: &Value) -> String {
     }
 }
 
-/// Width of a string as it is displayed: CJK counts double.
 fn width(s: &str) -> usize {
     UnicodeWidthStr::width(s)
 }
@@ -147,13 +97,6 @@ fn pad(s: &str, target: usize, right_align: bool) -> String {
     }
 }
 
-/// A cell's display text. Nested values become compact single-line JSON so the
-/// table stays rectangular without dropping information.
-///
-/// A string containing newlines would otherwise break the grid: the renderer
-/// measures one line and the terminal then shows several. The newline is
-/// therefore escaped as a visible `\n` rather than removed, so the content is
-/// still complete and the row count stays honest.
 fn cell(v: &Value) -> String {
     match v {
         Value::String(s) => escape_newlines(s),
@@ -168,9 +111,6 @@ fn escape_newlines(s: &str) -> String {
     if !s.contains(['\n', '\r']) {
         return s.to_string();
     }
-    // CRLF, LF and lone CR all map to the same two characters, so a single
-    // replacement over the character set is equivalent to the three-pass chain
-    // it replaces (and avoids clippy::collapsible_str_replace).
     s.replace(['\r', '\n'], "\\n")
 }
 
@@ -178,9 +118,6 @@ fn is_numeric(v: &Value) -> bool {
     matches!(v, Value::Number(_))
 }
 
-/// If the object has exactly one array-of-objects member and every other member
-/// is an array of scalars or absent, return that member's array. Otherwise
-/// return the value unchanged.
 fn unwrap_single_array(value: Value) -> Value {
     let Value::Object(map) = &value else {
         return value;
@@ -200,7 +137,6 @@ fn unwrap_single_array(value: Value) -> Value {
     value.get(key).cloned().unwrap_or(Value::Array(Vec::new()))
 }
 
-/// Column order: first appearance across all rows.
 fn columns(items: &[&serde_json::Map<String, Value>]) -> Vec<String> {
     let mut cols: Vec<String> = Vec::new();
     for m in items {
@@ -266,7 +202,6 @@ fn one_column(items: &[Value]) -> String {
     render(&header, &body, &[false])
 }
 
-/// Lay out the grid. No ellipsis, ever: the widest cell sets its column width.
 fn render(header: &[String], body: &[Vec<String>], numeric: &[bool]) -> String {
     let n = header.len();
     let mut widths: Vec<usize> = header.iter().map(|h| width(h)).collect();
@@ -277,7 +212,6 @@ fn render(header: &[String], body: &[Vec<String>], numeric: &[bool]) -> String {
     }
 
     let mut out = String::new();
-    // Header
     let mut line = String::new();
     for (i, h) in header.iter().enumerate() {
         if i > 0 {
@@ -288,7 +222,6 @@ fn render(header: &[String], body: &[Vec<String>], numeric: &[bool]) -> String {
     out.push_str(line.trim_end());
     out.push('\n');
 
-    // Separator
     let mut sep = String::new();
     for (i, w) in widths.iter().enumerate() {
         if i > 0 {
@@ -299,7 +232,6 @@ fn render(header: &[String], body: &[Vec<String>], numeric: &[bool]) -> String {
     out.push_str(&sep);
     out.push('\n');
 
-    // Rows
     for row in body {
         let mut line = String::new();
         for i in 0..n {
@@ -374,9 +306,6 @@ mod tests {
             .filter(|l| !l.starts_with('-') && !l.starts_with("name"))
             .collect();
 
-        // Right-aligned numbers must END at the same *display* column. Byte
-        // offsets differ because the CJK name occupies 4 chars but 12 bytes, so
-        // the comparison has to be in terminal columns, not byte indices.
         let end_col = |line: &str, needle: &str| -> usize {
             let start = line.find(needle).expect("number present");
             width(&line[..start]) + width(needle)
@@ -387,14 +316,10 @@ mod tests {
             "numeric column must be right-aligned in display columns:\n{}",
             t
         );
-        // The name column must also occupy the same display width in both rows:
-        // that is what breaks when CJK is measured in chars instead of columns.
         let name_cell = |line: &str, number: &str| -> usize {
             let start = line.find(number).expect("number present");
             width(&line[..start])
         };
-        // Both numbers end at the same column, so their widths differ by exactly
-        // the padding difference; assert the simpler invariant directly instead.
         assert_eq!(
             name_cell(rows[0], "1") + width("1"),
             name_cell(rows[1], "22") + width("22")
@@ -425,7 +350,6 @@ mod tests {
         assert!(!j.contains("supersecret"), "{}", j);
         assert!(!j.contains("another"), "{}", j);
         assert!(j.contains("\"redacted\": true"), "{}", j);
-        // Non-secret data survives.
         assert!(j.contains("abc"));
         assert!(j.contains("\"id\": 1"));
     }
@@ -481,7 +405,6 @@ mod tests {
 
     #[test]
     fn envelope_with_two_object_arrays_is_not_unwrapped() {
-        // Two candidate payloads: guessing would hide one of them.
         let v = serde_json::json!({
             "a": [{"x": 1}],
             "b": [{"y": 2}]
@@ -499,15 +422,12 @@ mod tests {
 
     #[test]
     fn embedded_newlines_do_not_break_the_grid() {
-        // A notice body legitimately contains newlines. Emitting them raw made
-        // the table wider than it measured and rows ran into each other.
         let v = serde_json::json!([
             {"id": 1, "body": "line one\nline two\nline three"},
             {"id": 2, "body": "single"}
         ]);
         let t = to_table(&v);
         let lines: Vec<&str> = t.lines().collect();
-        // header + separator + exactly two data rows
         assert_eq!(lines.len(), 4, "each record must occupy one line:\n{}", t);
         assert!(
             t.contains("line one\\nline two"),

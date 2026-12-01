@@ -1,24 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (C) 2026 puyokura
-
-// This file is part of sakiyomi-cli, released under the GNU Affero General Public
-// License v3.0 only. See LICENSE for the full text.
-
-//! `sakiyomi mcp`: JSON-RPC 2.0 over stdio, one message per line.
-//!
-//! Framing and method shapes were taken from an observed session of the MCP
-//! client this host actually uses (`server/discover`, `initialize`, then
-//! `notifications/initialized`, `tools/list`, `tools/call`), captured in
-//! `tmp/mcp-probe/wire.log`. No SDK and no async runtime: a line reader, a
-//! dispatcher, one writer thread.
-//!
-//! Tool failures are reported two ways on purpose, matching what the client
-//! distinguishes:
-//! * a bad argument or unknown tool is a *protocol* error (`error` object), so a
-//!   client sees the tool does not exist or was called wrong;
-//! * a tool that ran and failed returns `isError: true` with the message in
-//!   `content`. The host turns that into a plain thrown error carrying the text.
-
 use std::io::{BufRead, Write};
 
 use serde_json::{json, Value};
@@ -29,12 +8,6 @@ use crate::session::Session;
 use crate::transport::Transport;
 use crate::wire::WireRequest;
 
-/// Protocol version strings the client accepts when echoed back.
-///
-/// Measured against `@modelcontextprotocol/client` 2.2.0: `2026-07-28` and other
-/// non-legacy strings are rejected with "Server's protocol version is not
-/// supported". The client probes `2026-07-28` via `server/discover` and then
-/// offers one of these in `initialize`, so echoing an arbitrary value is unsafe.
 const LEGACY_PROTOCOLS: &[&str] = &[
     "2025-11-25",
     "2025-06-18",
@@ -56,23 +29,10 @@ fn negotiate_protocol(requested: Option<&str>) -> &'static str {
     }
 }
 
-/// Serve until stdin closes.
-///
-/// Concurrency, chosen to fix a measured defect: with tool calls run inline, a
-/// 30-second HTTP request blocks `ping` and `tools/list` for 30 seconds. So the
-/// main thread only reads stdin and answers the trivial methods inline, each
-/// `tools/call` runs on its own thread, and every reply funnels through one
-/// channel to a single writer thread. The in-flight count is capped; a saturated
-/// server answers immediately with `isError: true` rather than queueing.
 pub fn serve(settings: Settings) -> i32 {
-    /// Maximum simultaneous tool calls. Each holds an HTTP connection, so this
-    /// is a socket budget as much as a thread budget.
     const MAX_IN_FLIGHT: usize = 8;
 
     let settings = std::sync::Arc::new(settings);
-    // The session is snapshotted once. The MCP server does not log in or out, so
-    // there is nothing to re-read, and avoiding a shared mutable session keeps
-    // the tool threads independent.
     let session =
         std::sync::Arc::new(crate::session::load(&settings.state_path).unwrap_or_default());
 
@@ -83,8 +43,6 @@ pub fn serve(settings: Settings) -> i32 {
             if writeln!(out, "{}", msg).is_err() {
                 break;
             }
-            // Flush per message. Without this the client times out: it parses
-            // only complete lines, and a buffered line never arrives.
             if out.flush().is_err() {
                 break;
             }
@@ -106,16 +64,12 @@ pub fn serve(settings: Settings) -> i32 {
         let msg: Value = match serde_json::from_str(&line) {
             Ok(v) => v,
             Err(e) => {
-                // A malformed line has no id to answer to; report on stderr so
-                // stdout stays pure protocol.
                 eprintln!("mcp: malformed JSON on stdin: {}", e);
                 continue;
             }
         };
 
         let id = match msg.get("id").cloned() {
-            // Notifications carry no id and must never be answered, including
-            // notifications/cancelled.
             None => continue,
             Some(v) if v.is_null() => continue,
             Some(v) => v,
@@ -170,8 +124,6 @@ pub fn serve(settings: Settings) -> i32 {
         }
     }
 
-    // EOF: close the channel so the writer drains and exits, then join it so no
-    // reply is lost on the way out.
     drop(tx);
     let _ = writer.join();
     0
@@ -203,7 +155,6 @@ impl RpcError {
     }
 }
 
-/// Methods answered on the read loop, so they never wait behind a tool call.
 fn dispatch(
     method: &str,
     params: &Value,
@@ -225,8 +176,6 @@ fn dispatch(
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({ "tools": tool_definitions() })),
         "tools/call" => call_tool_params(params, settings, session),
-        // The host probes `server/discover` before initialize. Answering -32601
-        // lets it fall back immediately; silence costs a 60-second timeout.
         _ => Err(RpcError::new(
             -32601,
             format!("Method not found: {}", method),
@@ -335,8 +284,6 @@ fn tool_definitions() -> Vec<Value> {
             "Notices (GET /notices).",
             json!({"type":"object","properties":{}}),
         ),
-        // Money-moving tools are exposed but require an explicit confirmation
-        // argument, so an automated caller cannot spend points by accident.
         tool(
             "buy",
             "Buy into an event option (POST /events/{id}/buy). MOVES POINTS. Requires confirm=true.",
@@ -487,9 +434,6 @@ fn error_result(text: impl Into<String>) -> Value {
     })
 }
 
-/// One HTTP exchange for a tool. `isError: true` for anything the call surfaced,
-/// because the tool did run; protocol errors are reserved for bad arguments and
-/// unknown tools, which never reach here.
 fn fetch(transport: &Transport, req: &WireRequest) -> Value {
     let had_token = transport.has_token();
     match transport.send(req) {
@@ -532,9 +476,6 @@ fn call_tool(
             });
             let stake = args.get("stake").and_then(|v| v.as_u64());
 
-            // The server takes at most 50 ids per request, so a longer list is
-            // split the same way the CLI splits it; only the merged answer is
-            // returned, and it is annotated once at the end.
             let mut merged: Vec<serde_json::Value> = Vec::new();
             let mut shape: Option<serde_json::Value> = None;
             let mut batches: Vec<&[String]> = Vec::new();
@@ -621,8 +562,6 @@ fn call_tool(
                 });
             }
 
-            // 'all': read the list, then claim what it shows. The list reply is
-            // not printed; only the claim outcomes are.
             let list = match transport.send(&api.positions("result")) {
                 Ok(r) if (200..300).contains(&r.status) => r,
                 Ok(r) => {
@@ -716,16 +655,11 @@ fn call_tool(
         }
         "notices" => Ok(fetch(&transport, &api.notices())),
 
-        // ---- bonus / minigame / quiz ----------------------------------------
         "bonus_status" => {
-            // No `mg_play`: the minigame video bonus is an ad, so there is
-            // nothing here to ask about it.
             let had_token = transport.has_token();
             match transport.send(&api.ads_reward()) {
                 Ok(r) => match classify(r, had_token, false) {
                     Ok(r) => {
-                        // Same removal as the CLI: the ad-shaped keys are not
-                        // something this client can act on.
                         let mut body = r.body;
                         crate::strip_ad_fields(&mut body);
                         Ok(text_result(crate::output::to_json(&body)))
@@ -850,8 +784,6 @@ fn call_tool(
                 Some(t) => t,
                 None => return Ok(error_result("this level could not be solved")),
             };
-            // The replay treats taps still in the future as misses, so the finish
-            // has to wait until the last one is in the past.
             let wait = args
                 .get("wait_secs")
                 .and_then(|v| v.as_u64())
@@ -929,7 +861,6 @@ fn call_tool(
         }
         "quizzes_mine" => Ok(fetch(&transport, &api.quizzes_mine())),
 
-        // ---- schedule ---------------------------------------------------------
         "schedule_list" => {
             let path = settings.schedule_path.clone();
             match crate::schedule::Schedule::load(&path) {
@@ -998,7 +929,6 @@ fn call_tool(
             Ok(text_result(format!("removed {}", id)))
         }
 
-        // ---- money ---------------------------------------------------------
         "buy" => {
             require_confirm(args)?;
             let event = str_arg(args, "event")?;
@@ -1272,7 +1202,6 @@ mod tests {
     #[test]
     fn money_tool_dry_run_does_not_touch_the_network() {
         let s = Session::default();
-        // Base URL points at a closed port; a successful dry_run proves no I/O.
         let r = dispatch(
             "tools/call",
             &json!({
@@ -1293,7 +1222,6 @@ mod tests {
     #[test]
     fn tool_failure_is_reported_as_iserror_not_protocol_error() {
         let s = Session::default();
-        // Reachable failure: nothing listens on the port.
         let r = dispatch(
             "tools/call",
             &json!({"name": "missions", "arguments": {}}),

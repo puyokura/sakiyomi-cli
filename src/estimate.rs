@@ -1,58 +1,17 @@
-// SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (C) 2026 puyokura
-
-// This file is part of sakiyomi-cli, released under the GNU Affero General Public
-// License v3.0 only. See LICENSE for the full text.
-
-//! Buy-time estimates, computed the same way the app does.
-//!
-//! The app shows "予想すると X%" and a share count before the user commits a
-//! stake. Both are computed on the client from the event board it already
-//! holds; there is no quote endpoint (measured: no `/quote`, `/preview`,
-//! `/estimate` or `/simulate` path exists, and `/events?ids=` returns no pricing
-//! field). So the CLI has to repeat the same arithmetic.
-//!
-//! The formula is `afterBuyProb`:
-//!
-//! ```text
-//! total  = total_weight + stake
-//! weight = option.weight, or option.prob * total_weight when weight is absent
-//! buy_prob = (weight + stake) / total
-//! shares   = floor(stake / buy_prob)
-//! ```
-//!
-//! `shares` is confirmed against the account's own settled positions: for five
-//! positions, `floor(stake / buy_prob)` reproduces the recorded `shares`
-//! exactly. `buy_prob` itself is only an estimate at *the moment of the call* —
-//! the recorded value was fixed when the position was opened, and weights move
-//! afterwards, so a later recomputation cannot match it.
-
 use serde_json::Value;
 
-/// The share count and buy probability a stake would produce right now.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Estimate {
-    /// `(weight + stake) / (total_weight + stake)`.
     pub buy_prob: f64,
-    /// `floor(stake / buy_prob)`.
     pub shares: u64,
-    /// The weight the server reports for the chosen option.
     pub weight: f64,
-    /// The total weight the server reports for the event.
     pub total_weight: f64,
 }
 
-/// Compute the estimate for `option_id` at `stake` points.
-///
-/// Returns `None` when the board does not carry the option or the numbers
-/// needed, instead of substituting a placeholder: a fabricated probability is
-/// worse than no estimate, because the caller would act on it.
 pub fn buy_estimate(event: &Value, option_id: &str, stake: u64) -> Option<Estimate> {
     let total_weight = event.get("total_weight")?.as_f64()?;
     let options = event.get("options")?.as_array()?;
 
-    // `optionWeight()`: use the raw weight when present, else
-    // fall back to prob * total_weight. Both branches exist in the client.
     let chosen = options.iter().find(|o| {
         o.get("id")
             .and_then(|v| {
@@ -63,11 +22,6 @@ pub fn buy_estimate(event: &Value, option_id: &str, stake: u64) -> Option<Estima
             .is_some_and(|id| id == option_id)
     })?;
 
-    // `optionWeight()` prefers `weight`, then `raw_weight`, then
-    // `prob * total`. When the app's `x-prob-display` header is sent, `weight`
-    // already carries the seed-floor maximum, so the first branch is the normal
-    // path; the others exist because a reply without that header has no
-    // `raw_weight` and may have no `weight`.
     let weight = match chosen.get("weight").and_then(|w| w.as_f64()) {
         Some(w) => w,
         None => match chosen.get("raw_weight").and_then(|w| w.as_f64()) {
@@ -93,14 +47,6 @@ pub fn buy_estimate(event: &Value, option_id: &str, stake: u64) -> Option<Estima
     })
 }
 
-/// Add `buy_prob` and `shares` to every option of an event, in place.
-///
-/// Keeps the server's own `prob` untouched: it is the current weight share, and
-/// overwriting it would silently change what every other reader sees. The two
-/// fields therefore sit next to `prob` and are only meaningful for one stake.
-///
-/// Returns how many options were annotated. An option whose numbers are
-/// missing keeps its original fields rather than gaining a guess.
 pub fn annotate_event(event: &mut Value, stake: u64) -> usize {
     let total_weight = match event.get("total_weight").and_then(|v| v.as_f64()) {
         Some(t) if t > 0.0 => t,
@@ -112,7 +58,6 @@ pub fn annotate_event(event: &mut Value, stake: u64) -> usize {
     let stake_f = stake as f64;
     let mut n = 0;
     for option in options.iter_mut() {
-        // Same fallback as `optionWeight()`: raw weight, else prob * total.
         let weight = match option.get("weight").and_then(|w| w.as_f64()) {
             Some(w) => w,
             None => match option.get("raw_weight").and_then(|w| w.as_f64()) {
@@ -140,7 +85,6 @@ pub fn annotate_event(event: &mut Value, stake: u64) -> usize {
     n
 }
 
-/// Annotate every event in a `{events: [...]}` list or a `{event: {...}}` reply.
 pub fn annotate_events(body: &mut Value, stake: u64) -> usize {
     if let Some(events) = body.get_mut("events").and_then(|v| v.as_array_mut()) {
         return events.iter_mut().map(|e| annotate_event(e, stake)).sum();
@@ -170,7 +114,6 @@ mod tests {
 
     #[test]
     fn matches_the_documented_formula() {
-        // (16114 + 100) / (134283 + 100)
         let e = buy_estimate(&board(), "106459", 100).expect("option exists");
         assert!(
             (e.buy_prob - 0.120655).abs() < 0.000001,
@@ -190,13 +133,11 @@ mod tests {
 
     #[test]
     fn falls_back_to_prob_when_weight_is_absent() {
-        // `optionWeight` uses prob * total_weight in that branch.
         let only_prob = json!({
             "total_weight": 1000,
             "options": [{"id": 1, "prob": 0.25}]
         });
         let e = buy_estimate(&only_prob, "1", 100).unwrap();
-        // (250 + 100) / (1000 + 100)
         assert!(
             (e.buy_prob - 0.3181818).abs() < 0.000001,
             "got {}",
@@ -223,7 +164,6 @@ mod tests {
         let n = annotate_event(&mut board, 100);
         assert_eq!(n, 3, "every option with numbers is annotated");
         let first = &board["options"][0];
-        // The server's own value must survive: it is the current weight share.
         assert_eq!(first["prob"], 0.12);
         assert!((first["buy_prob"].as_f64().unwrap() - 0.120655).abs() < 0.000001);
         assert_eq!(first["shares"], 828);

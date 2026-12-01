@@ -1,64 +1,35 @@
-// SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (C) 2026 puyokura
-
-// This file is part of sakiyomi-cli, released under the GNU Affero General Public
-// License v3.0 only. See LICENSE for the full text.
-
-//! Configuration and credential resolution.
-//!
-//! Precedence is explicit and printed by `doctor`:
-//!   1. command-line flags (`--base`, `--token`, `--config`, `--state`)
-//!   2. environment (`SAKIYOMI_*`)
-//!   3. config file (`config.toml` in the OS config directory)
-//!   4. built-in defaults
-//!
-//! Credentials are never logged. Only presence and length are ever reported.
-
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-/// Directory name used under the OS config root.
 pub const APP_DIR: &str = "sakiyomi";
 
-/// Environment variable names. Documented in README; read here.
 pub const ENV_BASE: &str = "SAKIYOMI_BASE";
 pub const ENV_TOKEN: &str = "SAKIYOMI_TOKEN";
 pub const ENV_CONFIG: &str = "SAKIYOMI_CONFIG";
 pub const ENV_STATE: &str = "SAKIYOMI_STATE";
 pub const ENV_SCHEDULE: &str = "SAKIYOMI_SCHEDULE";
 
-/// On-disk configuration. Every field is optional so a partial file is valid.
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct FileConfig {
-    /// Override the API base URL.
     pub base: Option<String>,
-    /// Default request timeout in seconds.
     pub timeout_secs: Option<u64>,
-    /// Pre-established session token (the MuMu injection path).
     pub token: Option<String>,
-    /// Path to the session state file.
     pub state: Option<PathBuf>,
-    /// `app_version` sent in bodies/query strings. Defaults to the value
-    /// recorded for the analysed build.
     pub app_version: Option<String>,
 }
 
-/// Fully resolved runtime settings.
 #[derive(Debug, Clone)]
 pub struct Settings {
     pub base: String,
     pub timeout_secs: u64,
     pub token: Option<String>,
     pub state_path: PathBuf,
-    /// Where the purchase queue lives. Defaults to `schedule.json` beside the
-    /// session file, so one `--state` flag moves both.
     pub schedule_path: PathBuf,
     pub config_path: Option<PathBuf>,
     pub app_version: String,
 }
 
-/// Where a given value came from, so `doctor` can explain precedence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
     Flag,
@@ -78,7 +49,6 @@ impl Source {
     }
 }
 
-/// Requested overrides, filled from the CLI.
 #[derive(Debug, Default, Clone)]
 pub struct Overrides {
     pub base: Option<String>,
@@ -89,9 +59,6 @@ pub struct Overrides {
     pub timeout_secs: Option<u64>,
 }
 
-/// OS-standard config directory, e.g.
-/// `%APPDATA%\sakiyomi` on Windows, `$XDG_CONFIG_HOME/sakiyomi` or
-/// `~/.config/sakiyomi` on Linux.
 pub fn config_dir() -> Option<PathBuf> {
     dirs::config_dir().map(|d| d.join(APP_DIR))
 }
@@ -100,7 +67,6 @@ fn env_nonempty(key: &str) -> Option<String> {
     std::env::var(key).ok().filter(|v| !v.trim().is_empty())
 }
 
-/// Resolve the config file path: flag, then env, then the OS default.
 pub fn resolve_config_path(ov: &Overrides) -> Option<PathBuf> {
     ov.config
         .clone()
@@ -118,11 +84,8 @@ fn read_file(path: &Path) -> Result<Option<FileConfig>, String> {
     }
 }
 
-/// Which layer supplied each interesting setting, in print order.
 pub type Origins = Vec<(&'static str, Source)>;
 
-/// Resolve settings from all sources. Returns the settings plus, for each
-/// interesting key, which layer supplied it.
 pub fn resolve(ov: &Overrides) -> Result<(Settings, Origins), String> {
     let config_path = resolve_config_path(ov);
     let file = match &config_path {
@@ -199,10 +162,6 @@ fn first_of<T: Clone, const N: usize>(
     (None, None)
 }
 
-/// Default state file: next to the config file. Keeps everything the tool
-/// owns in one directory that the operator can inspect.
-/// The queue file sits beside the session file, so a user who moves one with
-/// `--state` does not silently split the two.
 pub fn default_schedule_path(state_path: &Path) -> PathBuf {
     state_path.with_file_name("schedule.json")
 }
@@ -230,8 +189,6 @@ mod tests {
 
     #[test]
     fn defaults_apply_when_nothing_is_set() {
-        // Tests run in a process where SAKIYOMI_* may or may not be set; only
-        // assert on fields that no test sets.
         let ov = Overrides::default();
         let (s, _) = resolve(&ov).expect("resolve");
         assert!(s.timeout_secs >= 1);

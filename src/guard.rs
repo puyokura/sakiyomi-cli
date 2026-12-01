@@ -1,36 +1,14 @@
-// SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (C) 2026 puyokura
-
-// This file is part of sakiyomi-cli, released under the GNU Affero General Public
-// License v3.0 only. See LICENSE for the full text.
-
-//! Money-moving actions and their confirmation gate.
-//!
-//! Rules enforced here, in this order:
-//!   1. `--dry-run` prints the request and returns without any network I/O.
-//!   2. Without `--yes`, a human must type `yes` on stdin. Anything else aborts.
-//!   3. The request is issued **once** and never retried. [`MoneyGuard::run`]
-//!      consumes `self`, so a second send is a compile error, not a runtime bug.
-//!   4. Exit codes separate "never sent" from "sent, outcome unknown", because
-//!      the operator's next action differs: retrying is safe in the first case
-//!      and dangerous in the second.
-
 use std::io::{BufRead, Write};
 
 use crate::client::{classify, ApiError};
 use crate::transport::{HttpResponse, Transport, TransportError};
 use crate::wire::WireRequest;
 
-/// Exit code meaning: the operator declined the confirmation.
-/// Same value as `code::DECLINED`; kept so the guard module is self-contained.
 #[allow(dead_code)]
 pub const EXIT_DECLINED: i32 = 3;
-/// Exit code meaning: the request was definitely not sent.
 pub const EXIT_NOT_SENT: i32 = 4;
-/// Exit code meaning: the request may have reached the server; do not retry.
 pub const EXIT_OUTCOME_UNKNOWN: i32 = 5;
 
-/// Describe exactly what will be sent, with the token redacted to a placeholder.
 pub fn describe(req: &WireRequest, base: &str, token: Option<&str>) -> String {
     let mut out = String::new();
     out.push_str(&format!("{} {}\n", req.method.as_str(), req.url(base)));
@@ -51,8 +29,6 @@ pub fn describe(req: &WireRequest, base: &str, token: Option<&str>) -> String {
     out
 }
 
-/// Ask for confirmation. Reads one line; anything but `yes` (case-insensitive,
-/// trimmed) declines. EOF also declines.
 pub fn confirm<R: BufRead, W: Write>(
     action: &str,
     detail: &str,
@@ -75,10 +51,6 @@ pub fn confirm<R: BufRead, W: Write>(
     Ok(line.trim().eq_ignore_ascii_case("yes"))
 }
 
-/// A money-moving request that can be executed at most once.
-///
-/// `run` takes `self`, so the borrow checker — not a runtime check — prevents a
-/// second call. There is deliberately no `Clone` and no `Copy`.
 pub struct MoneyGuard<'a> {
     transport: &'a Transport,
     req: WireRequest,
@@ -94,7 +66,6 @@ impl<'a> MoneyGuard<'a> {
         }
     }
 
-    /// Execute exactly once.
     pub fn run(self) -> Outcome {
         let had_token = self.transport.has_token();
         let sent = self.transport.send(&self.req);
@@ -130,32 +101,23 @@ fn classify_transport(t: TransportError, what: &str) -> Outcome {
     }
 }
 
-/// Result of a one-shot money action.
 #[derive(Debug)]
 pub enum Outcome {
     Ok(HttpResponse),
-    /// The server answered and refused. Safe to inspect and decide again.
     Rejected {
         status: u16,
         body: serde_json::Value,
         what: String,
     },
-    /// The request never reached the server (connection refused, DNS failure).
-    /// Retrying is safe.
     NotSent(String),
-    /// The request may have been processed. Retrying is NOT safe.
     Unknown(String),
 }
 
 impl Outcome {
-    /// Exit code for this outcome, and the message to print.
     pub fn report(&self) -> (i32, String) {
         match self {
             Outcome::Ok(r) => (0, format!("ok: {}", crate::output::to_json(&r.body))),
             Outcome::Rejected { status, body, what } => {
-                // A 401 is an authentication failure, not a business rejection:
-                // the fix is to log in again, so it gets the auth exit code even
-                // though the server did answer.
                 let code = if *status == 401 { 6 } else { 1 };
                 (
                     code,
@@ -250,7 +212,6 @@ mod tests {
 
     #[test]
     fn os_codes_that_prove_nothing_was_sent() {
-        // 10061 WSAECONNREFUSED, 111 ECONNREFUSED, 11001 WSAHOST_NOT_FOUND, 113 EHOSTUNREACH.
         for code in [10061, 111, 11001, 113] {
             let e = TransportError::Network {
                 message: "localised text that must not matter".into(),
@@ -276,20 +237,16 @@ mod tests {
 
     #[test]
     fn timeout_phase_decides_whether_anything_was_sent() {
-        // A global timeout can fire at any moment, including after the request
-        // was written: never assume it is safe to retry.
         assert!(!TransportError::Timeout {
             message: "Global".into(),
             phase: "global".into(),
         }
         .definitely_not_sent());
-        // Recv-phase timeouts mean the request definitely went out.
         assert!(!TransportError::Timeout {
             message: "RecvResponse".into(),
             phase: "recvresponse".into(),
         }
         .definitely_not_sent());
-        // A connect or resolve timeout happens before anything is written.
         for phase in ["connect", "resolve"] {
             assert!(
                 TransportError::Timeout {
