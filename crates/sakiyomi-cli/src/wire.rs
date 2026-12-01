@@ -34,10 +34,7 @@ pub const OPTION_COLORS: &str = "8";
 
 /// Value the client uses for `app_version` in bodies and query strings.
 ///
-/// Evidence: first read out of the build-info module; the 1.0.45 decompile
-/// carries the literal inline (`'1.0.45'`), and the release manifest for
-/// versionCode 131 agrees. 1.0.42 was the earlier value when the literal could
-/// not be recovered. Callers can override it.
+/// Matches the version the current app reports. Callers can override it.
 pub const APP_VERSION: &str = "1.0.45";
 
 /// HTTP method for a call. The client's helper defaults to GET when the
