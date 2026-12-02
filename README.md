@@ -30,7 +30,9 @@ sakiyomi events list
 sakiyomi events show <id>
 sakiyomi events history <id> --period 1w
 sakiyomi positions list --tab active
+sakiyomi positions stats
 sakiyomi ledger list --currency coin
+sakiyomi ledger stats
 sakiyomi missions list
 sakiyomi notices list
 sakiyomi rankings list --period weekly
@@ -75,6 +77,7 @@ sakiyomi schedule run
 `buy` も `btc1m bet` も `--stake` はコインで、ポイントではない。`buy` の範囲は 10〜100,000 で、`btc1m` はサーバーが返す `min_stake` / `max_stake` を送信前に検査する。
 
 `--period` は `1d` / `1w` / `1m` のような窓を取る `events history` と `users show` 向けで、それ以外の値は全期間を返す。`positions` と `users positions` の `--tab` は別物で、`positions` は `active` / `result`、`users positions` は `open` / `result` を取る。
+`positions stats` と `ledger stats` は、一覧が返す範囲を合計する。サーバーは 100 件を上限にし、ページ送りのパラメータを無視するため、通算ではなく `counted` と `oldest` が示す窓の集計になる。
 
 ## 設定・認証
 
@@ -112,4 +115,4 @@ sakiyomi auth logout
 sakiyomi mcp
 ```
 
-stdio の JSON-RPC（`initialize` / `tools/list` / `tools/call`）で 27 個のツールを提供する。状態変更系は `confirm: true` が必須で、`dry_run: true` を付けると送信内容だけを返す。認証は CLI と同じ状態ファイルを共有する。
+stdio の JSON-RPC（`initialize` / `tools/list` / `tools/call`）で 29 個のツールを提供する。状態変更系は `confirm: true` が必須で、`dry_run: true` を付けると送信内容だけを返す。認証は CLI と同じ状態ファイルを共有する。

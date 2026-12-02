@@ -243,7 +243,21 @@ fn tool_definitions() -> Vec<Value> {
             "positions",
             "List your positions (GET /positions).",
             json!({"type":"object","properties":{
-                "tab": {"type":"string","default":"open"}
+                "tab": {"type":"string","default":"active"}
+            }}),
+        ),
+tool(
+            "positions_stats",
+            "Sum the settled positions the list returns: won, lost, stake, payout, net.",
+            json!({"type":"object","properties":{
+                "tab": {"type":"string","default":"result"}
+            }}),
+        ),
+        tool(
+            "ledger_stats",
+            "Sum the ledger rows the list returns, with credit, debit and per-reason totals.",
+            json!({"type":"object","properties":{
+                "currency": {"type":"string","default":"coin"}
             }}),
         ),
         tool(
@@ -269,7 +283,7 @@ fn tool_definitions() -> Vec<Value> {
             "ledger",
             "Point ledger rows (GET /ledger).",
             json!({"type":"object","properties":{
-                "currency": {"type":"string","default":"yen"}
+                "currency": {"type":"string","default":"coin"}
             }}),
         ),
         tool(
@@ -434,6 +448,133 @@ fn error_result(text: impl Into<String>) -> Value {
     })
 }
 
+/// Which collection a summed response is read from.
+enum SumKind {
+    Positions,
+    Ledger,
+}
+
+/// Run a list request and return its totals as one JSON document.
+///
+/// The server caps both lists at 100 rows and ignores paging parameters, so the
+/// totals cover the returned window and `oldest` states where it begins.
+fn fetch_summed(transport: &Transport, req: &WireRequest, kind: SumKind) -> Value {
+    let had_token = transport.has_token();
+    let body = match transport.send(req) {
+        Ok(r) => match classify(r, had_token, false) {
+            Ok(r) => r.body,
+            Err(e) => return error_result(e.to_string()),
+        },
+        Err(e) => return error_result(e.to_string()),
+    };
+
+    let key = match kind {
+        SumKind::Positions => "positions",
+        SumKind::Ledger => "entries",
+    };
+    let Some(rows) = body.get(key).and_then(|v| v.as_array()) else {
+        return error_result(format!("response contained no '{key}' array"));
+    };
+
+    let summary = match kind {
+        SumKind::Positions => sum_positions(rows),
+        SumKind::Ledger => sum_ledger(rows),
+    };
+    text_result(crate::output::to_json(&summary))
+}
+
+fn sum_positions(rows: &[Value]) -> Value {
+    let mut won = 0u64;
+    let mut lost = 0u64;
+    let mut stake = 0i64;
+    let mut payout = 0i64;
+    let mut sold = 0i64;
+    let mut unclaimed = 0u64;
+    let mut oldest: Option<&str> = None;
+
+    for row in rows {
+        match row.get("status").and_then(|v| v.as_str()).unwrap_or("") {
+            "won" => won += 1,
+            "lost" => lost += 1,
+            _ => {}
+        }
+        stake += row.get("stake").and_then(|v| v.as_i64()).unwrap_or(0);
+        payout += row.get("payout").and_then(|v| v.as_i64()).unwrap_or(0);
+        sold += row.get("sold_value").and_then(|v| v.as_i64()).unwrap_or(0);
+        if row.get("unclaimed").and_then(|v| v.as_i64()).unwrap_or(0) > 0 {
+            unclaimed += 1;
+        }
+        if let Some(at) = row.get("created_at").and_then(|v| v.as_str()) {
+            if oldest.is_none_or(|o| at < o) {
+                oldest = Some(at);
+            }
+        }
+    }
+
+    json!({
+        "counted": rows.len(),
+        "oldest": oldest,
+        "won": won,
+        "lost": lost,
+        "stake": stake,
+        "payout": payout,
+        "sold": sold,
+        "net": payout + sold - stake,
+        "unclaimed": unclaimed,
+        "window_note": "the server returns at most 100 rows and ignores paging parameters",
+    })
+}
+
+fn sum_ledger(rows: &[Value]) -> Value {
+    let mut credit = 0i64;
+    let mut debit = 0i64;
+    let mut net = 0i64;
+    let mut reasons: Vec<(String, u64, i64)> = Vec::new();
+    let mut oldest: Option<&str> = None;
+
+    for row in rows {
+        let delta = row.get("delta").and_then(|v| v.as_i64()).unwrap_or(0);
+        net += delta;
+        if delta >= 0 {
+            credit += delta;
+        } else {
+            debit -= delta;
+        }
+        let reason = row
+            .get("reason")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        match reasons.iter_mut().find(|(r, _, _)| *r == reason) {
+            Some(e) => {
+                e.1 += 1;
+                e.2 += delta;
+            }
+            None => reasons.push((reason, 1, delta)),
+        }
+        if let Some(at) = row.get("created_at").and_then(|v| v.as_str()) {
+            if oldest.is_none_or(|o| at < o) {
+                oldest = Some(at);
+            }
+        }
+    }
+
+    reasons.sort_by_key(|entry| std::cmp::Reverse(entry.1));
+    let by_reason: Vec<Value> = reasons
+        .iter()
+        .map(|(r, n, d)| json!({"reason": r, "count": n, "delta": d}))
+        .collect();
+
+    json!({
+        "counted": rows.len(),
+        "oldest": oldest,
+        "credit": credit,
+        "debit": debit,
+        "net": net,
+        "by_reason": by_reason,
+        "window_note": "the server returns at most 100 rows and ignores paging parameters",
+    })
+}
 fn fetch(transport: &Transport, req: &WireRequest) -> Value {
     let had_token = transport.has_token();
     match transport.send(req) {
@@ -525,8 +666,27 @@ fn call_tool(
         }
         "live_board" => Ok(fetch(&transport, &api.live_board())),
         "positions" => {
-            let tab = args.get("tab").and_then(|v| v.as_str()).unwrap_or("open");
+            let tab = args.get("tab").and_then(|v| v.as_str()).unwrap_or("active");
             Ok(fetch(&transport, &api.positions(tab)))
+        }
+        "positions_stats" => {
+            let tab = args.get("tab").and_then(|v| v.as_str()).unwrap_or("result");
+            Ok(fetch_summed(
+                &transport,
+                &api.positions(tab),
+                SumKind::Positions,
+            ))
+        }
+        "ledger_stats" => {
+            let currency = args
+                .get("currency")
+                .and_then(|v| v.as_str())
+                .unwrap_or("coin");
+            Ok(fetch_summed(
+                &transport,
+                &api.ledger(currency),
+                SumKind::Ledger,
+            ))
         }
         "position_claim" => {
             require_confirm(args)?;
@@ -646,7 +806,7 @@ fn call_tool(
             let currency = args
                 .get("currency")
                 .and_then(|v| v.as_str())
-                .unwrap_or("yen");
+                .unwrap_or("coin");
             Ok(fetch(&transport, &api.ledger(currency)))
         }
         "rankings" => {
