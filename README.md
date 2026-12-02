@@ -84,7 +84,17 @@ sakiyomi schedule run
 | 状態 | 同ディレクトリの `session.json` | 同左 |
 | 予約 | 同ディレクトリの `schedule.json` | 同左 |
 
-環境変数 `SAKIYOMI_BASE` / `SAKIYOMI_TOKEN` / `SAKIYOMI_CONFIG` / `SAKIYOMI_STATE` / `SAKIYOMI_SCHEDULE`、または `--base` / `--token` / `--config` / `--state` / `--schedule` で上書きする。
+環境変数で上書きできる。フラグを渡した場合はそちらが優先される。
+
+| 環境変数 | 対応フラグ | 用途 |
+| --- | --- | --- |
+| `SAKIYOMI_BASE` | `--base` | API のベース URL |
+| `SAKIYOMI_TOKEN` | `--token` | セッションのトークン |
+| `SAKIYOMI_CONFIG` | `--config` | 設定ファイルのパス |
+| `SAKIYOMI_STATE` | `--state` | 状態ファイル（`session.json`）のパス |
+| `SAKIYOMI_SCHEDULE` | `--schedule` | 予約ファイル（`schedule.json`）のパス |
+
+解決の順は フラグ → 環境変数 → 設定ファイル → 既定値。どの値がどこから来たかは `doctor` が表示する。
 
 ログインは `auth import-token` のみ。CLI 自身は OAuth を回さない。
 
