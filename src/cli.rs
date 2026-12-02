@@ -644,7 +644,9 @@ mod tests {
             let Some(rest) = trimmed.strip_prefix("sakiyomi ") else {
                 continue;
             };
-            if trimmed.contains('#') || rest.is_empty() {
+            // A trailing `# note` is documentation; parse the part before it.
+            let rest = rest.split('#').next().unwrap_or("").trim();
+            if rest.is_empty() {
                 continue;
             }
 
