@@ -443,6 +443,15 @@ pub enum PositionsCmd {
     List(PositionsListArgs),
     /// Collect a settled payout.
     Claim(PositionsClaimArgs),
+    /// Sum the settled positions the list returns.
+    Stats(PositionsStatsArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct PositionsStatsArgs {
+    /// Which tab to sum: `result` counts settled positions.
+    #[arg(long, default_value = "result")]
+    pub tab: String,
 }
 
 #[derive(Debug, Args)]
@@ -472,6 +481,15 @@ pub enum MissionsCmd {
 pub enum LedgerCmd {
     /// Show the ledger.
     List(LedgerListArgs),
+    /// Sum the ledger entries the list returns.
+    Stats(LedgerStatsArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct LedgerStatsArgs {
+    /// `coin`, `point` or `trial_point`.
+    #[arg(long, default_value = "coin")]
+    pub currency: String,
 }
 
 #[derive(Debug, Args)]

@@ -510,9 +510,190 @@ fn cmd_positions(c: cli::PositionsCmd, settings: &Settings, g: &cli::Global) -> 
     match c {
         cli::PositionsCmd::List(a) => read(settings, g, |api| api.positions(&a.tab)),
         cli::PositionsCmd::Claim(a) => cmd_positions_claim(a, settings, g),
+        cli::PositionsCmd::Stats(a) => cmd_positions_stats(a, settings, g),
     }
 }
 
+/// `positions stats`: sum the settled positions the list returns.
+///
+/// The server answers at most 100 rows and ignores `limit`, `offset`, `cursor` and
+/// `before` (all measured), so this reports the window it actually saw rather than a
+/// lifetime total. Callers get `counted` and `oldest` so the span is explicit.
+/// `ledger stats`: sum the ledger entries the list returns.
+///
+/// Same 100-row window as `positions stats`: the server ignores paging parameters, so
+/// the totals cover the returned span and `oldest` states where it starts.
+fn cmd_ledger_stats(a: cli::LedgerStatsArgs, settings: &Settings, g: &cli::Global) -> i32 {
+    if !matches!(a.currency.as_str(), "coin" | "point" | "trial_point") {
+        eprintln!("error: --currency must be coin, point or trial_point");
+        return code::USAGE;
+    }
+    let req = {
+        let api = Api::new(settings.app_version.clone());
+        api.ledger(&a.currency)
+    };
+    if g.dry_run {
+        let session = load_session(settings).unwrap_or_default();
+        let transport = make_transport(settings, g, &session);
+        print!(
+            "{}",
+            guard::describe(&req, transport.base(), session.token())
+        );
+        eprintln!("dry-run: nothing was sent");
+        return code::OK;
+    }
+    let (rc, body) = perform_with(settings, g, &req, false);
+    if rc != code::OK {
+        return rc;
+    }
+    let Some(body) = body else {
+        return rc;
+    };
+    let rows = match body.get("entries").and_then(|v| v.as_array()) {
+        Some(r) => r,
+        None => {
+            eprintln!("error: response contained no 'entries' array");
+            return code::FAILED;
+        }
+    };
+
+    let mut positive = 0i64;
+    let mut negative = 0i64;
+    let mut net = 0i64;
+    let mut reasons: Vec<(String, i64, i64)> = Vec::new();
+    let mut oldest: Option<&str> = None;
+    let mut newest_balance: Option<u64> = None;
+
+    for row in rows {
+        let delta = row.get("delta").and_then(|v| v.as_i64()).unwrap_or(0);
+        net += delta;
+        if delta >= 0 {
+            positive += delta;
+        } else {
+            negative += delta.abs();
+        }
+        let reason = row
+            .get("reason")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        match reasons.iter_mut().find(|(r, _, _)| *r == reason) {
+            Some(entry) => {
+                entry.1 += 1;
+                entry.2 += delta;
+            }
+            None => reasons.push((reason, 1, delta)),
+        }
+        if let Some(at) = row.get("created_at").and_then(|v| v.as_str()) {
+            if oldest.is_none_or(|o| at < o) {
+                oldest = Some(at);
+            }
+            if newest_balance.is_none() {
+                newest_balance = row.get("balance_after").and_then(|v| v.as_u64());
+            }
+        }
+    }
+
+    reasons.sort_by_key(|entry| std::cmp::Reverse(entry.1));
+    let by_reason: Vec<serde_json::Value> = reasons
+        .iter()
+        .map(|(r, n, d)| serde_json::json!({"reason": r, "count": n, "delta": d}))
+        .collect();
+
+    let summary = serde_json::json!({
+        "currency": a.currency,
+        "counted": rows.len(),
+        "oldest": oldest,
+        "balance": newest_balance,
+        "credit": positive,
+        "debit": negative,
+        "net": net,
+        "by_reason": by_reason,
+        "window_note": "the server returns at most 100 rows and ignores paging parameters",
+    });
+    emit(g, &summary);
+    code::OK
+}
+fn cmd_positions_stats(a: cli::PositionsStatsArgs, settings: &Settings, g: &cli::Global) -> i32 {
+    if !matches!(a.tab.as_str(), "result" | "active") {
+        eprintln!("error: --tab must be result or active");
+        return code::USAGE;
+    }
+    let req = {
+        let api = Api::new(settings.app_version.clone());
+        api.positions(&a.tab)
+    };
+    if g.dry_run {
+        let session = load_session(settings).unwrap_or_default();
+        let transport = make_transport(settings, g, &session);
+        print!(
+            "{}",
+            guard::describe(&req, transport.base(), session.token())
+        );
+        eprintln!("dry-run: nothing was sent");
+        return code::OK;
+    }
+    let (rc, body) = perform_with(settings, g, &req, false);
+    if rc != code::OK {
+        return rc;
+    }
+    let Some(body) = body else {
+        return rc;
+    };
+    let rows = match body.get("positions").and_then(|v| v.as_array()) {
+        Some(r) => r,
+        None => {
+            eprintln!("error: response contained no 'positions' array");
+            return code::FAILED;
+        }
+    };
+
+    let mut won = 0u64;
+    let mut lost = 0u64;
+    let mut other = 0u64;
+    let mut stake = 0u64;
+    let mut payout = 0u64;
+    let mut sold = 0u64;
+    let mut unclaimed = 0u64;
+    let mut oldest: Option<&str> = None;
+
+    for row in rows {
+        match row.get("status").and_then(|v| v.as_str()).unwrap_or("") {
+            "won" => won += 1,
+            "lost" => lost += 1,
+            _ => other += 1,
+        }
+        stake += row.get("stake").and_then(|v| v.as_u64()).unwrap_or(0);
+        payout += row.get("payout").and_then(|v| v.as_u64()).unwrap_or(0);
+        sold += row.get("sold_value").and_then(|v| v.as_u64()).unwrap_or(0);
+        if row.get("unclaimed").and_then(|v| v.as_u64()).unwrap_or(0) > 0 {
+            unclaimed += 1;
+        }
+        if let Some(at) = row.get("created_at").and_then(|v| v.as_str()) {
+            if oldest.is_none_or(|o| at < o) {
+                oldest = Some(at);
+            }
+        }
+    }
+
+    let net = payout as i64 + sold as i64 - stake as i64;
+    let summary = serde_json::json!({
+        "tab": a.tab,
+        "counted": rows.len(),
+        "oldest": oldest,
+        "won": won,
+        "lost": lost,
+        "other": other,
+        "stake": stake,
+        "payout": payout,
+        "sold": sold,
+        "net": net,
+        "unclaimed": unclaimed,
+        "window_note": "the server returns at most 100 rows and ignores paging parameters",
+    });
+    emit(g, &summary);
+    code::OK
+}
 fn cmd_positions_claim(a: cli::PositionsClaimArgs, settings: &Settings, g: &cli::Global) -> i32 {
     if a.currency != "point" && a.currency != "coin" {
         eprintln!("error: --currency must be 'point' or 'coin'");
@@ -622,6 +803,7 @@ fn cmd_missions(_c: cli::MissionsCmd, settings: &Settings, g: &cli::Global) -> i
 
 fn cmd_ledger(c: cli::LedgerCmd, settings: &Settings, g: &cli::Global) -> i32 {
     match c {
+        cli::LedgerCmd::Stats(a) => cmd_ledger_stats(a, settings, g),
         cli::LedgerCmd::List(a) => read(settings, g, |api| api.ledger(&a.currency)),
     }
 }
